@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, Printer, Check, X, Plus, Eye, EyeOff, Image as ImageIcon, Sparkles, Receipt, Calendar, Pencil, Palette } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -380,6 +380,25 @@ export default function StudentBill() {
     if (myClasses[0] && !addForm.class_id) setAddForm((f) => ({ ...f, class_id: myClasses[0].id }));
   }, [myClasses, addForm.class_id]);
 
+  // Học phí mặc định của một buổi (khi chưa sửa tay).
+  // Tính theo buổi: lấy học phí/buổi của lớp chứa buổi học đó; buổi không gắn lớp thì lấy lớp học sinh
+  // đã đăng ký (nếu chỉ có 1 lớp). Lớp chưa nhập học phí thì mới dùng học phí trong hồ sơ học sinh.
+  // Tính theo tháng: giữ nguyên cách cũ (theo hồ sơ học sinh).
+  const defaultFee = useCallback(
+    (a: any): number => {
+      if (mode === "by_session") {
+        const classId = a?.schedule_events?.class_id ?? (myClasses.length === 1 ? myClasses[0].id : null);
+        const cls: any = (classesQ.data || []).find((c: any) => c.id === classId);
+        const classFee = Number(cls?.fee_per_session || 0);
+        if (classFee > 0) return classFee;
+      }
+      return Number(student?.fee_per_session || 0);
+    },
+    [mode, myClasses, classesQ.data, student]
+  );
+  // Học phí thực tính của một buổi: giá sửa tay trên hoá đơn (nếu có) được ưu tiên
+  const sessionFee = useCallback((a: any): number => Number(a?.fee_override ?? defaultFee(a)), [defaultFee]);
+
   const sortedAttendance = useMemo(() => [...(attendance || [])].sort(sessionSort), [attendance]);
 
   const availableAttendance = useMemo(() => {
@@ -455,7 +474,7 @@ export default function StudentBill() {
           if (Array.isArray(p.attendance_ids) && p.attendance_ids.includes(a.id)) return true;
           return p.period_start && p.period_end && dateStr >= p.period_start && dateStr <= p.period_end;
         });
-        const fee = Number(a.fee_override ?? student.fee_per_session ?? 0);
+        const fee = sessionFee(a);
         return {
           cycle_type: "session",
           cycle_label: `Session_${a.id.slice(0, 8)}`,
@@ -470,7 +489,7 @@ export default function StudentBill() {
         };
       });
     }
-  }, [student, mode, sortedAttendance, availableAttendance, payments]);
+  }, [student, mode, sortedAttendance, availableAttendance, payments, sessionFee]);
 
   const isPaid = (b: any) => {
     if (b?.isPaidGroup) return true;
@@ -489,10 +508,7 @@ export default function StudentBill() {
   const effectiveAmount = (b: any) => {
     if (!b) return 0;
     if (b.attendances && b.attendances.length > 0) {
-      return b.attendances.reduce(
-        (s: number, a: any) => s + Number(a.fee_override ?? student?.fee_per_session ?? 0),
-        0
-      );
+      return b.attendances.reduce((s: number, a: any) => s + sessionFee(a), 0);
     }
     return Number(b.amount || 0);
   };
@@ -504,10 +520,8 @@ export default function StudentBill() {
   }, [availableAttendance, selectedSessionIds]);
 
   const selectedSessionsAmount = useMemo(() => {
-    return selectedSessionsArray.reduce((sum, a) => {
-      return sum + Number(a.fee_override ?? student?.fee_per_session ?? 0);
-    }, 0);
-  }, [selectedSessionsArray, student]);
+    return selectedSessionsArray.reduce((sum, a) => sum + sessionFee(a), 0);
+  }, [selectedSessionsArray, sessionFee]);
 
   // Chọn / bỏ chọn tất cả các buổi chưa thanh toán trong danh sách
   const allSessionsSelected = availableAttendance.length > 0 && selectedSessionsArray.length === availableAttendance.length;
@@ -529,7 +543,7 @@ export default function StudentBill() {
     description: `${selectedSessionIds.size || availableAttendance.length} ${((t as any)?.sessionsCountUnit || "sessions")}`,
     amount: selectedSessionIds.size > 0 
       ? selectedSessionsAmount 
-      : availableAttendance.reduce((s, a) => s + Number(a.fee_override ?? student?.fee_per_session ?? 0), 0),
+      : availableAttendance.reduce((s, a) => s + sessionFee(a), 0),
     attendances: selectedSessionIds.size > 0 ? selectedSessionsArray : availableAttendance,
   } : selectedCycles.size > 0 ? {
     cycle_type: "monthly_combined",
@@ -560,6 +574,11 @@ export default function StudentBill() {
     : null;
 
   const billAttendances: any[] = displayBill?.attendances || [];
+
+  // Dòng "Học phí mỗi buổi" cuối hoá đơn: đúng theo các buổi đang tính (nhiều mức giá thì liệt kê đủ)
+  const perSessionLabel = billAttendances.length
+    ? Array.from(new Set(billAttendances.map(sessionFee))).map((f) => formatVND(f)).join(" / ")
+    : formatVND(Number(student?.fee_per_session || 0));
 
   // Màu hoá đơn: màu đã chọn, hoặc "accent" = màu riêng của từng học sinh
   const theme = buildTheme(themeSel === "accent" ? String(accent) : themeSel);
@@ -1303,7 +1322,7 @@ export default function StudentBill() {
               ) : (
                 availableAttendance.map((a: any, idx: number) => {
                   const isChecked = selectedSessionIds.has(a.id);
-                  const fee = Number(a.fee_override ?? student.fee_per_session ?? 0);
+                  const fee = sessionFee(a);
                   return (
                     <div
                       key={a.id}
@@ -1580,7 +1599,7 @@ export default function StudentBill() {
                             {displayBill.attendances.map((a: any, i: number) => {
                               const ev = a.schedule_events;
                               const ov: RowOv = rowOv[a.id] || {};
-                              const fee = Number(a.fee_override ?? student.fee_per_session ?? 0);
+                              const fee = sessionFee(a);
                               const feeDraftVal = feeDraft[a.id] ?? (a.fee_override == null ? "" : String(a.fee_override));
                               const sttText = ov.stt ?? `Buổi ${i + 1}`;
                               const timeText = ov.time ?? timeRange(ev);
@@ -1608,7 +1627,7 @@ export default function StudentBill() {
                                           aria-label="Học phí"
                                           className={`h-7 ${CELL_INPUT} text-center`}
                                           value={feeDraftVal}
-                                          placeholder={String(student.fee_per_session || 0)}
+                                          placeholder={String(defaultFee(a))}
                                           onChange={(e) => setFeeDraft((d) => ({ ...d, [a.id]: e.target.value }))}
                                           onBlur={(e) => updateFee(a, e.target.value)}
                                         />
@@ -1768,7 +1787,7 @@ export default function StudentBill() {
                       <Field
                         label={mode === "monthly" ? (t?.feePerMonth || "Học phí mỗi tháng") : ((t as any)?.feePerSession || "Học phí mỗi buổi")}
                       >
-                        {formatVND(Number(mode === "monthly" ? student.fee_per_month : student.fee_per_session))}
+                        {mode === "monthly" ? formatVND(Number(student.fee_per_month)) : perSessionLabel}
                       </Field>
                     </div>
 
