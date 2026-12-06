@@ -1618,17 +1618,13 @@ export default function Dashboard() {
   const classById = new Map<string, any>((classes.data || []).map((c: any) => [String(c.id), c]));
   const eventById = new Map<string, any>(evList.map((e: any) => [String(e.id), e]));
 
-  // Học phí 1 buổi của một lượt điểm danh, theo thứ tự ưu tiên:
-  //  1. fee_override: số tiền nhập riêng cho đúng buổi đó (kể cả 0 = miễn phí buổi đó)
-  //  2. mức học phí ghi riêng trên hồ sơ học sinh (nếu có)
-  //  3. học phí 1 buổi của LỚP có buổi đó (cùng nguồn với thẻ "Tổng học phí kỳ sắp tới" và phần "Tính học phí đến ngày")
-  // Trước đây thiếu bước 3 nên học sinh không có mức riêng trên hồ sơ bị tính 0 đ dù đã học.
-  const sessionFeeOf = (a: any, ev: any, s: any): number => {
-    if (a.fee_override != null) return Number(a.fee_override) || 0;
-    const own = Number(s.fee_per_session || s.tuition_fee || s.fee || 0);
-    if (own > 0) return own;
-    return Number(classById.get(String(ev?.class_id))?.fee_per_session || 0);
-  };
+  // HỌC PHÍ ĐỒNG BỘ THEO LỚP: nguồn duy nhất là học phí của LỚP mà học sinh đã đăng ký / đã học
+  // (cùng nguồn với thẻ "Tổng học phí kỳ sắp tới" và phần "Tính học phí đến ngày").
+  // Không dùng các cột học phí cũ trên hồ sơ học sinh (fee_per_session / tuition_fee / fee / fee_per_month)
+  // và không dùng fee_override của từng lượt điểm danh, để mọi nơi hiển thị cùng một con số.
+  //  - Theo buổi:  mỗi buổi đã học chưa thu = học phí 1 buổi của lớp có buổi đó
+  //  - Theo tháng: mỗi kỳ = học phí tháng của từng lớp đã học trong kỳ, mỗi lớp tính 1 lần
+  const sessionFeeOf = (ev: any): number => Number(classById.get(String(ev?.class_id))?.fee_per_session || 0);
 
   students.forEach((s: any) => {
     const isBySession = isBySessionStudent(s);
@@ -1645,7 +1641,7 @@ export default function Dashboard() {
         // Cùng cách xác định "Đã thu" với các thẻ còn lại (attendance_id / attendance_ids / khoảng period_start – period_end)
         const isPaid = isSessionCollected(studentPays, { date: dateStr } as SessionItem, a);
         if (!isPaid) {
-          unpaidAtts.push({ ...a, event_date: ev.event_date, session_fee: sessionFeeOf(a, ev, s) });
+          unpaidAtts.push({ ...a, event_date: ev.event_date, session_fee: sessionFeeOf(ev) });
         }
       });
       if (unpaidAtts.length > 0) {
@@ -1670,20 +1666,13 @@ export default function Dashboard() {
           return evDate >= c.start && evDate <= c.end;
         });
         if (attInCycle.length > 0) {
-          let cycleAmount = attInCycle.reduce((sum: number, a: any) => {
-            const fee = a.fee_override != null ? Number(a.fee_override) : Number(s.fee_per_session || s.fee_per_month || s.tuition_fee || 0);
-            return sum + fee;
-          }, 0);
-          // Học sinh theo tháng không có mức học phí riêng trên hồ sơ (và không có buổi nào nhập riêng số tiền):
-          // lấy học phí tháng của từng LỚP đã học trong kỳ, mỗi lớp tính 1 lần (giống cách thẻ "Tổng học phí kỳ sắp tới" tính)
-          if (cycleAmount <= 0 && !attInCycle.some((a: any) => a.fee_override != null)) {
-            const classIds = new Set<string>();
-            attInCycle.forEach((a: any) => {
-              const cid = eventById.get(String(a.event_id))?.class_id;
-              if (cid != null) classIds.add(String(cid));
-            });
-            cycleAmount = Array.from(classIds).reduce((sum, cid) => sum + Number(classById.get(cid)?.fee_per_month || 0), 0);
-          }
+          // Học phí tháng của từng LỚP đã học trong kỳ, mỗi lớp tính 1 lần
+          const classIds = new Set<string>();
+          attInCycle.forEach((a: any) => {
+            const cid = eventById.get(String(a.event_id))?.class_id;
+            if (cid != null) classIds.add(String(cid));
+          });
+          const cycleAmount = Array.from(classIds).reduce((sum, cid) => sum + Number(classById.get(cid)?.fee_per_month || 0), 0);
           const isPaid = payList.some((p: any) => {
             return String(p.student_id) === String(s.id) && (p.cycle_label === c.label || p.cycle_label?.includes(c.label));
           });
