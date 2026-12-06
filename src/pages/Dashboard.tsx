@@ -36,6 +36,8 @@ import {
   StickyNote,
   Plus,
   X,
+  Star,
+  Heart,
 } from "lucide-react";
 import { useApp } from "@/contexts/AppContext";
 import { useStudents, useClasses, usePayments, useEvents, useEnrollments, useClassSchedules } from "@/hooks/useData";
@@ -56,24 +58,25 @@ import { EMPTY_TEST, cleanTests, isBlankTest, parseTests, serializeTests, withSp
 
 /* ================= MÀU CHỦ ĐẠO: ĐỔI Ở ĐÂY HOẶC NGAY TRÊN GIAO DIỆN =================
    Cách 1 - trong code: sửa DEFAULT_BRAND bên dưới thành mã màu bạn thích,
-            ví dụ "#065F46" (lục bảo), "#9D174D" (hồng đậm), "#9A3412" (cam đất).
-            Chỉ cần MỘT màu: nền phần chào, nút, quầng aurora, biểu đồ... đều tự tính theo màu đó,
-            và tự tối bớt nếu màu quá sáng để chữ trắng luôn đọc rõ.
+            ví dụ "#14B8A6" (bạc hà), "#A855F7" (tím khoai môn), "#F97316" (cam đào).
+            Chỉ cần MỘT màu: nền phần chào pastel, nút, quầng sáng, biểu đồ, viền thẻ... đều tự tính theo màu đó,
+            và nút / ô nhấn tự đậm bớt nếu màu quá sáng để chữ trắng luôn đọc rõ.
    Cách 2 - trên giao diện: bấm "Màu chủ đạo" ở phần chào, chọn màu có sẵn hoặc nhập / chọn bất kỳ màu nào.
             Màu đã chọn được nhớ trên trình duyệt này. Nếu sau đó bạn sửa DEFAULT_BRAND thì màu mặc định mới
             sẽ được dùng (màu đã chọn trước đó tự bỏ qua). */
-const DEFAULT_BRAND = "#3B1553";
+const DEFAULT_BRAND = "#EC4899";
 const BRAND_STORAGE_KEY = "dashboard-brand-color";
 const BRAND_PRESETS: { hex: string; vi: string; en: string }[] = [
-  { hex: "#3B1553", vi: "Mận đậm", en: "Plum" },
-  { hex: "#5B21B6", vi: "Tím", en: "Violet" },
-  { hex: "#9D174D", vi: "Hồng đậm", en: "Raspberry" },
-  { hex: "#991B1B", vi: "Đỏ vang", en: "Wine" },
-  { hex: "#9A3412", vi: "Cam đất", en: "Terracotta" },
-  { hex: "#065F46", vi: "Lục bảo", en: "Emerald" },
-  { hex: "#0F766E", vi: "Xanh ngọc", en: "Teal" },
-  { hex: "#1D4ED8", vi: "Xanh dương", en: "Blue" },
-  { hex: "#27272A", vi: "Than chì", en: "Graphite" },
+  { hex: "#EC4899", vi: "Dâu sữa", en: "Strawberry" },
+  { hex: "#A855F7", vi: "Tím khoai môn", en: "Taro" },
+  { hex: "#F43F5E", vi: "Cherry", en: "Cherry" },
+  { hex: "#F97316", vi: "Cam đào", en: "Peach" },
+  { hex: "#14B8A6", vi: "Bạc hà", en: "Mint" },
+  { hex: "#22C55E", vi: "Matcha", en: "Matcha" },
+  { hex: "#0EA5E9", vi: "Xanh trời", en: "Sky" },
+  { hex: "#6366F1", vi: "Việt quất", en: "Blueberry" },
+  { hex: "#8B5E3C", vi: "Cacao", en: "Cocoa" },
+  { hex: "#52525B", vi: "Khói", en: "Smoke" },
 ];
 
 type RGB = [number, number, number];
@@ -118,29 +121,37 @@ const channelLum = (c: number) => {
 const contrastWithWhite = ([r, g, b]: RGB) => 1.05 / (0.2126 * channelLum(r) + 0.7152 * channelLum(g) + 0.0722 * channelLum(b) + 0.05);
 const rgbVar = (c: RGB) => c.join(" ");
 
-// Từ MỘT màu gốc, tính ra cả bảng màu của trang (dạng "r g b" để dùng với rgb(var(--d-...) / độ mờ))
+// Từ MỘT màu gốc, tính ra cả bảng màu pastel của trang (dạng "r g b" để dùng với rgb(var(--d-...) / độ mờ))
+//  - ink: màu đậm cho nút, ô đang chọn (luôn đủ tương phản với chữ trắng)
+//  - deep / mute / faint: ba cấp màu chữ ngả theo màu chủ đạo (thay cho xám trung tính)
+//  - line / soft / soft2 / tint: viền, nền nhạt, nền ô icon (pastel)
+//  - hero-a/b/c: ba màu nền pastel của phần chào; glow-a/c: hai quầng sáng
 const buildPalette = (hex: string): Record<string, string> => {
-  const base = normalizeHex(hex) ?? "#3B1553";
+  const base = normalizeHex(hex) ?? "#EC4899";
   const [h, s0, l0] = rgbToHsl(hexToRgb(base));
   const neutral = s0 < 0.08; // xám / đen / trắng: giữ trung tính, không ép ra màu
-  const s = neutral ? s0 : Math.min(0.9, Math.max(0.3, s0));
-  // Màu đậm chủ đạo: giữ nguyên nếu đã đủ tối, tối bớt nếu quá sáng để chữ trắng đọc rõ
-  let l = Math.min(0.34, Math.max(0.12, l0));
-  while (l > 0.1 && contrastWithWhite(hslToRgb(h, s, l)) < 5.5) l -= 0.01;
-  const lift = (dl: number) => rgbVar(hslToRgb(h, s, Math.min(0.92, l + dl)));
-  const vivid = neutral ? s0 : 0.85;
+  const s = neutral ? s0 : Math.min(0.92, Math.max(0.55, s0));
+  let l = Math.min(0.5, Math.max(0.26, l0));
+  while (l > 0.14 && contrastWithWhite(hslToRgb(h, s, l)) < 5.2) l -= 0.01;
+  const tone = (hue: number, sat: number, lum: number) => rgbVar(hslToRgb(hue, neutral ? s0 : sat, lum));
   return {
-    ink: lift(0), // nút, ô đang chọn, viền nhấn
-    "ink-hover": lift(0.06),
-    "tile-end": lift(0.15), // cuối gradient ô icon
-    "hero-a": rgbVar(hslToRgb(h, s, l * 0.55)), // nền phần chào: đậm nhất
-    "hero-b": lift(0),
-    "hero-c": lift(0.1), // nền phần chào: sáng nhất
-    bright: rgbVar(hslToRgb(h, neutral ? s0 : Math.min(0.9, s + 0.08), 0.58)), // cuối gradient cột biểu đồ
-    accent: rgbVar(hslToRgb(h, neutral ? s0 : Math.min(0.8, Math.max(0.5, s)), 0.46)), // icon / chấm nhỏ trên nền trắng
-    tint: rgbVar(hslToRgb(h, neutral ? s0 : 0.9, 0.96)), // nền ô icon nhạt
-    "glow-a": rgbVar(hslToRgb(h + 15, vivid, 0.58)), // quầng aurora 1
-    "glow-c": rgbVar(hslToRgb(h + 45, vivid, 0.62)), // quầng aurora 3 (quầng 2 luôn là hổ phách)
+    ink: tone(h, s, l),
+    "ink-hover": tone(h, s, Math.max(0.1, l - 0.06)),
+    "tile-end": tone(h + 12, s, Math.min(0.7, l + 0.14)),
+    deep: tone(h, Math.min(s, 0.55), 0.2),
+    mute: tone(h, Math.min(s, 0.2), 0.4),
+    faint: tone(h, Math.min(s, 0.18), 0.56),
+    line: tone(h, Math.min(s, 0.75), 0.9),
+    soft: tone(h, Math.min(s, 0.9), 0.975),
+    soft2: tone(h, Math.min(s, 0.85), 0.94),
+    tint: tone(h, 0.9, 0.93),
+    "hero-a": tone(h, 0.95, 0.92),
+    "hero-b": tone(h + 28, 0.95, 0.9),
+    "hero-c": tone(h - 40, 0.9, 0.91),
+    bright: tone(h, Math.min(0.95, s + 0.05), 0.64),
+    accent: tone(h, Math.min(0.85, Math.max(0.5, s)), 0.5),
+    "glow-a": tone(h + 12, 0.95, 0.74),
+    "glow-c": tone(h - 35, 0.9, 0.76),
   };
 };
 const paletteCss = (p: Record<string, string>) =>
@@ -287,9 +298,6 @@ const isSessionCollected = (studentPayments: any[], sess: SessionItem, rec: any)
 type ShiftLogDraft = { content?: string; homework?: string };
 type StudentLogDraft = { note?: string; tests?: TestItem[] };
 
-const LOG_FIELD =
-  "rounded-xl border-zinc-200 bg-white text-sm shadow-none placeholder:text-zinc-400 focus-visible:border-[color:rgb(var(--d-ink))] focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.1)]";
-
 // Các cột nhật ký cần ghi cho một học sinh có mặt; null nếu không có gì để ghi
 const buildLogFields = (shift: ShiftLogDraft | undefined, own: StudentLogDraft | undefined): Record<string, string | null> | null => {
   const fields: Record<string, string | null> = {};
@@ -305,15 +313,6 @@ const buildLogFields = (shift: ShiftLogDraft | undefined, own: StudentLogDraft |
   }
   return Object.keys(fields).length > 0 ? fields : null;
 };
-
-function LogLabel({ icon: Icon, text }: { icon: any; text: string }) {
-  return (
-    <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-zinc-600">
-      <Icon className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
-      {text}
-    </div>
-  );
-}
 
 /* ---------------- LỚP ONLINE ----------------
    Chưa biết chắc cột nào trong bảng lớp / buổi học lưu "online" và link vào lớp, nên dò nhiều tên cột phổ biến.
@@ -362,10 +361,10 @@ const getOnlineInfo = (cls: any, ev: any): { online: boolean; url: string | null
 /* ---------------- TRẠNG THÁI CA HỌC HÔM NAY ----------------
    Dựa vào giờ hiện tại so với giờ bắt đầu / kết thúc của ca (chỉ để hiển thị, không ảnh hưởng điểm danh hay học phí). */
 const SHIFT_STATUS = {
-  live: { vi: "Đang diễn ra", en: "In progress", pill: "bg-emerald-50 text-emerald-700 ring-emerald-100", dot: "bg-emerald-500" },
-  soon: { vi: "Sắp tới", en: "Upcoming", pill: "bg-amber-50 text-amber-700 ring-amber-100", dot: "bg-amber-400" },
+  live: { vi: "Đang diễn ra", en: "In progress", pill: "bg-emerald-50 text-emerald-700 ring-emerald-200", dot: "bg-emerald-500" },
+  soon: { vi: "Sắp tới", en: "Upcoming", pill: "bg-amber-50 text-amber-700 ring-amber-200", dot: "bg-amber-400" },
   done: { vi: "Đã kết thúc", en: "Ended", pill: "bg-zinc-100 text-zinc-600 ring-zinc-200", dot: "bg-zinc-400" },
-  allday: { vi: "Cả ngày", en: "All day", pill: "bg-zinc-100 text-zinc-600 ring-zinc-200", dot: "bg-zinc-400" },
+  allday: { vi: "Cả ngày", en: "All day", pill: "bg-sky-50 text-sky-700 ring-sky-200", dot: "bg-sky-400" },
 } as const;
 type ShiftStatus = keyof typeof SHIFT_STATUS;
 // "17:30" / "17:30:00" -> số phút trong ngày; null nếu không đọc được
@@ -591,42 +590,87 @@ const computeTuitionUntil = (o: {
 };
 
 /* ---------------- KIỂU GIAO DIỆN DÙNG CHUNG ----------------
-   Ngôn ngữ thiết kế "Aurora + Bento":
-   - Phần chào là khối mận đậm sâu có ba quầng sáng aurora trôi chậm, kèm thẻ kính mờ "Ca tiếp theo" đếm ngược theo phút.
-   - Dải lịch 7 ngày tới chọn được từng ngày; điểm danh hôm nay dạng lưới thẻ lớn, mỗi ca một thẻ (nhật ký học tập mở trong cửa sổ riêng).
-   - Phần tổng quan xếp kiểu bento: thẻ lớn nổi bật, thẻ vừa, biểu đồ nhỏ (phân bổ theo ngày thu, điểm danh 14 ngày).
-   - Số tiền / số đếm chạy lên khi tải; thẻ có ánh sáng đi theo con trỏ chuột (spotlight); mọi chuyển động tắt khi
-     người dùng bật "giảm chuyển động".
-   Bảng màu: màu chủ đạo (DEFAULT_BRAND, đổi được ngay trên giao diện) · hổ phách #FFB547 cố định · hai quầng aurora còn lại tự tính theo màu chủ đạo.
+   Ngôn ngữ thiết kế "Kẹo ngọt" (Candy Pop Soft):
+   - Mọi thẻ là khối bo tròn lớn, viền dày màu pastel và một "gờ" đặc phía dưới như miếng sticker / đất nặn;
+     bấm vào thì lún xuống, rê chuột thì nảy lên nhẹ (đường cong lò xo).
+   - Phần chào là nền pastel ba màu (suy ra từ màu chủ đạo) với các quầng sáng trôi chậm, sao và bong bóng bay nhẹ.
+     Chữ đậm màu mận / tối ngả theo màu chủ đạo, riêng tên có chữ gradient chạy.
+   - Khối nhấn mạnh (học phí dự kiến, kết quả tính học phí, thanh lưu nổi) là kẹo màu đặc (màu chủ đạo đậm) chữ trắng.
+   - Font: Baloo 2 cho tiêu đề và số lớn (tròn, dễ thương, có tiếng Việt), Nunito cho chữ thường.
+   - Chuyển động tắt hết khi người dùng bật "giảm chuyển động".
+   Bảng màu: màu chủ đạo (DEFAULT_BRAND, đổi được ngay trên giao diện) · nắng vàng #FFC145 cố định · các màu pastel còn lại tự tính.
    Đỏ chỉ dành cho khoản chưa thu từ kỳ trước, xanh lục chỉ dành cho trạng thái đã thu / có mặt / đang diễn ra.
-   Mọi chữ nằm trong thẻ trắng đặc hoặc khối mận đậm nên đọc rõ dù hình nền toàn ứng dụng là gì. */
-const FONT = "font-['Be_Vietnam_Pro',sans-serif]";
-// Số giờ / đồng hồ dùng chữ đơn cách (mono) cho cảm giác "bảng điều khiển"
-const MONO = "font-['JetBrains_Mono',ui-monospace,monospace]";
+   Mọi chữ nằm trong thẻ trắng đặc hoặc khối pastel / kẹo đặc nên đọc rõ dù hình nền toàn ứng dụng là gì. */
+const FONT = "font-['Nunito',sans-serif]";
+// Tiêu đề và số lớn
+const DISPLAY = "font-['Baloo_2','Nunito',sans-serif]";
+// Nắng vàng: màu nhấn cố định (icon trên nền kẹo, nút "Vào lớp", ngôi sao)
+const SUN = "#FFC145";
+// Đường cong lò xo cho hiệu ứng nảy
+const SPRING = "ease-[cubic-bezier(.34,1.56,.64,1)]";
+
+// Màu chữ / viền / nền ngả theo màu chủ đạo (xem buildPalette)
+const T_DEEP = "text-[color:rgb(var(--d-deep))]";
+const T_MUTE = "text-[color:rgb(var(--d-mute))]";
+const T_FAINT = "text-[color:rgb(var(--d-faint))]";
+const T_INK = "text-[color:rgb(var(--d-ink))]";
+const B_LINE = "border-[color:rgb(var(--d-line))]";
+const BG_SOFT = "bg-[color:rgb(var(--d-soft))]";
+const BG_SOFT2 = "bg-[color:rgb(var(--d-soft2))]";
+const BG_INK = "bg-[color:rgb(var(--d-ink))]";
+
+const LOG_FIELD =
+  "rounded-2xl border-2 border-[color:rgb(var(--d-line))] bg-white text-sm font-semibold text-[color:rgb(var(--d-deep))] shadow-none placeholder:font-medium placeholder:text-[color:rgb(var(--d-faint))] focus-visible:border-[color:rgb(var(--d-ink))] focus-visible:ring-4 focus-visible:ring-offset-0 focus-visible:ring-[color:rgb(var(--d-ink)/0.12)]";
+
+function LogLabel({ icon: Icon, text }: { icon: any; text: string }) {
+  return (
+    <div className={cn("mb-1.5 flex items-center gap-1.5 text-xs font-extrabold", T_MUTE)}>
+      <Icon className="h-3.5 w-3.5 text-[color:rgb(var(--d-accent))]" aria-hidden="true" />
+      {text}
+    </div>
+  );
+}
+
 const CARD =
-  "rounded-[28px] border border-zinc-200/70 bg-white shadow-[0_1px_2px_rgb(var(--d-ink)/0.04),0_18px_44px_-22px_rgb(var(--d-ink)/0.22)]";
-// Kính mờ đặt trên nền mận đậm / aurora
-const GLASS = "border border-white/15 bg-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xl";
-const CHIP = "inline-flex h-9 items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 text-sm font-medium text-white backdrop-blur-md";
-const CHIP_BTN = `${CHIP} transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50`;
-const SEG = "flex w-fit max-w-full flex-wrap gap-0.5 rounded-3xl bg-zinc-100 p-1";
-const modalShell = `flex max-h-[92vh] flex-col gap-0 overflow-hidden rounded-[28px] border border-zinc-200 bg-white p-0 shadow-2xl sm:max-w-2xl ${FONT}`;
+  "rounded-[32px] border-2 border-[color:rgb(var(--d-line))] bg-white shadow-[0_5px_0_0_rgb(var(--d-line)),0_28px_44px_-30px_rgb(var(--d-ink)/0.4)]";
+// Kính mờ đặt trên nền pastel của phần chào
+const GLASS =
+  "border-2 border-white/90 bg-white/60 shadow-[0_5px_0_0_rgba(255,255,255,0.7),0_24px_44px_-28px_rgb(var(--d-ink)/0.45)] backdrop-blur-xl";
+const CHIP =
+  "inline-flex h-10 items-center gap-2 rounded-full border-2 border-white bg-white/85 px-4 text-sm font-bold text-[color:rgb(var(--d-deep))] shadow-[0_3px_0_0_rgb(var(--d-line)),0_12px_20px_-14px_rgb(var(--d-ink)/0.45)] backdrop-blur-md";
+const CHIP_BTN = `${CHIP} transition-all duration-200 ${SPRING} hover:-translate-y-0.5 hover:bg-white active:translate-y-0.5 active:shadow-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)]`;
+// Nút chính (màu chủ đạo, chữ trắng, có gờ đặc phía dưới, bấm thì lún)
+const BTN_PRIMARY = `h-11 shrink-0 gap-2 rounded-full bg-[color:rgb(var(--d-ink))] px-5 text-sm font-extrabold text-white shadow-[0_4px_0_0_rgb(var(--d-ink-hover)),0_16px_24px_-14px_rgb(var(--d-ink)/0.7)] transition-all duration-200 ${SPRING} hover:-translate-y-0.5 hover:bg-[color:rgb(var(--d-ink))] hover:brightness-110 active:translate-y-1 active:shadow-none disabled:opacity-60`;
+// Nút nhấn nắng vàng (trên nền kẹo đặc, hoặc "Vào lớp")
+const BTN_SUN = `inline-flex items-center gap-1.5 rounded-full bg-[#FFC145] font-extrabold text-[color:rgb(var(--d-deep))] shadow-[0_3px_0_0_#E0A021] transition-all duration-200 ${SPRING} hover:-translate-y-0.5 hover:bg-[#FFCE63] active:translate-y-0.5 active:shadow-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#FFC145]/50`;
+// Nút nhỏ nền trắng viền pastel
+const PILL_BTN = `inline-flex h-8 items-center gap-1.5 rounded-full border-2 border-[color:rgb(var(--d-line))] bg-white px-3 text-xs font-bold text-[color:rgb(var(--d-deep))] transition-all duration-200 ${SPRING} hover:-translate-y-0.5 hover:bg-[color:rgb(var(--d-soft))] active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.2)]`;
+const SEG = "flex w-fit max-w-full flex-wrap gap-1 rounded-full bg-[color:rgb(var(--d-soft2))] p-1.5";
+const modalShell = `flex max-h-[92vh] flex-col gap-0 overflow-hidden rounded-[36px] border-2 border-[color:rgb(var(--d-line))] bg-white p-0 shadow-2xl sm:max-w-2xl ${FONT}`;
 
-// Màu các phần trong biểu đồ phân bổ theo ngày thu
-const GROUP_COLORS = ["#FFB547", "#818CF8", "#22D3EE", "#F472B6", "#34D399", "#A78BFA"];
+// Màu các phần trong biểu đồ phân bổ theo ngày thu (đặt trên nền kẹo đặc nên dùng màu tươi, sáng)
+const GROUP_COLORS = ["#FFC145", "#C4B5FD", "#5EEAD4", "#FDA4AF", "#93C5FD", "#BEF264"];
 
-// Nền gradient mận đậm (phần chào + các khối nổi bật)
+// Nền gradient pastel của phần chào
 const HERO_BG: CSSProperties = {
-  backgroundImage: "linear-gradient(140deg, rgb(var(--d-hero-a)) 0%, rgb(var(--d-hero-b)) 52%, rgb(var(--d-hero-c)) 100%)",
+  backgroundImage: "linear-gradient(135deg, rgb(var(--d-hero-a)) 0%, rgb(var(--d-hero-b)) 48%, rgb(var(--d-hero-c)) 100%)",
 };
+// Nền "kẹo đặc": màu chủ đạo đậm, vài quầng sáng nắng vàng và hồng nhạt ở góc
 const DEEP_BG: CSSProperties = {
   backgroundImage:
-    "radial-gradient(100% 100% at 100% 0%, rgba(255,181,71,0.26) 0%, rgba(255,181,71,0) 60%), linear-gradient(145deg, rgb(var(--d-ink)) 0%, rgb(var(--d-ink-hover)) 100%)",
+    "radial-gradient(90% 90% at 100% 0%, rgba(255,193,69,0.42) 0%, rgba(255,193,69,0) 58%), radial-gradient(80% 80% at 0% 100%, rgb(var(--d-glow-a)/0.38) 0%, rgba(255,255,255,0) 62%), linear-gradient(145deg, rgb(var(--d-ink)) 0%, rgb(var(--d-ink-hover)) 100%)",
 };
 const ICON_TILE_BG: CSSProperties = { backgroundImage: "linear-gradient(145deg, rgb(var(--d-ink)) 0%, rgb(var(--d-tile-end)) 100%)" };
-// Lưới chấm mờ phủ lên nền mận đậm, mờ dần về phía góc trái dưới
+// Lưới chấm bi đậm màu chủ đạo phủ lên nền pastel, mờ dần về phía góc trái dưới
 const DOT_BG: CSSProperties = {
-  backgroundImage: "radial-gradient(rgba(255,255,255,0.16) 1px, transparent 1px)",
+  backgroundImage: "radial-gradient(rgb(var(--d-ink)/0.16) 1.5px, transparent 1.5px)",
+  backgroundSize: "24px 24px",
+  WebkitMaskImage: "radial-gradient(80% 110% at 100% 0%, #000 0%, transparent 70%)",
+  maskImage: "radial-gradient(80% 110% at 100% 0%, #000 0%, transparent 70%)",
+};
+// Lưới chấm bi trắng phủ lên nền kẹo đặc
+const DOT_LIGHT_BG: CSSProperties = {
+  backgroundImage: "radial-gradient(rgba(255,255,255,0.24) 1.5px, transparent 1.5px)",
   backgroundSize: "22px 22px",
   WebkitMaskImage: "radial-gradient(80% 110% at 100% 0%, #000 0%, transparent 70%)",
   maskImage: "radial-gradient(80% 110% at 100% 0%, #000 0%, transparent 70%)",
@@ -634,52 +678,68 @@ const DOT_BG: CSSProperties = {
 
 // Lưới thẻ ca học hôm nay: tự chia số cột theo bề rộng khung (tối thiểu ~19rem mỗi thẻ)
 const SHIFT_GRID: CSSProperties = { gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 19rem), 1fr))" };
-// Ô giờ của ca đã kết thúc: xám thay cho màu chủ đạo
-const DONE_TILE_BG: CSSProperties = { backgroundImage: "linear-gradient(145deg, #71717A 0%, #A1A1AA 100%)" };
+// Ô giờ của ca đã kết thúc: xám tím nhạt thay cho màu chủ đạo
+const DONE_TILE_BG: CSSProperties = { backgroundImage: "linear-gradient(145deg, #8B8B99 0%, #ABABB8 100%)" };
 
-// CSS dùng chung: chữ, chuyển động aurora, hiệu ứng xuất hiện, spotlight
+// CSS dùng chung: chữ, chuyển động, hiệu ứng xuất hiện, spotlight, thanh cuộn
 const DASH_CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&display=swap');
 @keyframes dash-drift-a { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(9%,10%,0) scale(1.14); } }
 @keyframes dash-drift-b { 0%,100% { transform: translate3d(0,0,0) scale(1.05); } 50% { transform: translate3d(-10%,12%,0) scale(0.92); } }
 @keyframes dash-drift-c { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(12%,-9%,0) scale(1.18); } }
-@keyframes dash-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes dash-rise { from { opacity: 0; transform: translateY(16px) scale(.985); } to { opacity: 1; transform: none; } }
 @keyframes dash-sheen { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
+@keyframes dash-float { 0%,100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-10px) rotate(10deg); } }
+@keyframes dash-twinkle { 0%,100% { opacity: .5; transform: scale(.8) rotate(0deg); } 50% { opacity: 1; transform: scale(1.15) rotate(14deg); } }
+@keyframes dash-pop { 0% { transform: scale(.85); } 55% { transform: scale(1.07); } 100% { transform: scale(1); } }
+@keyframes dash-wave { 0%,55%,100% { transform: rotate(0deg); } 10%,30% { transform: rotate(14deg); } 20%,40% { transform: rotate(-8deg); } 50% { transform: rotate(8deg); } }
+.dash-root { -webkit-font-smoothing: antialiased; }
 .dash-aurora-a { animation: dash-drift-a 20s ease-in-out infinite; }
 .dash-aurora-b { animation: dash-drift-b 24s ease-in-out infinite; }
 .dash-aurora-c { animation: dash-drift-c 28s ease-in-out infinite; }
-.dash-rise { animation: dash-rise .6s cubic-bezier(.2,.7,.2,1) backwards; animation-delay: var(--d, 0ms); }
-.dash-sheen { background-size: 200% 100%; animation: dash-sheen 7s linear infinite; }
+.dash-rise { animation: dash-rise .65s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: var(--d, 0ms); }
+.dash-float { animation: dash-float 6s ease-in-out infinite; }
+.dash-float-slow { animation: dash-float 9s ease-in-out infinite; }
+.dash-twinkle { animation: dash-twinkle 3.6s ease-in-out infinite; }
+.dash-pop { animation: dash-pop .38s cubic-bezier(.34,1.56,.64,1); }
+.dash-wave { display: inline-block; transform-origin: 70% 80%; animation: dash-wave 3.2s ease-in-out infinite; }
+.d-name { background-image: linear-gradient(90deg, rgb(var(--d-ink)), rgb(var(--d-accent)), rgb(var(--d-ink))); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; animation: dash-sheen 6s linear infinite; }
 .dash-spot .dash-spot-glow { opacity: 0; transition: opacity .25s ease; }
 .dash-spot:hover .dash-spot-glow { opacity: 1; }
+.dash-scroll { scrollbar-width: thin; scrollbar-color: rgb(var(--d-line)) transparent; }
+.dash-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.dash-scroll::-webkit-scrollbar-track { background: transparent; }
+.dash-scroll::-webkit-scrollbar-thumb { background: rgb(var(--d-line)); border-radius: 999px; }
+.dash-scroll::-webkit-scrollbar-thumb:hover { background: rgb(var(--d-bright)/0.6); }
+input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .65; }
 @media (prefers-reduced-motion: reduce) {
-  .dash-aurora-a, .dash-aurora-b, .dash-aurora-c, .dash-rise, .dash-sheen { animation: none !important; }
+  .dash-aurora-a, .dash-aurora-b, .dash-aurora-c, .dash-rise, .dash-float, .dash-float-slow, .dash-twinkle, .dash-pop, .dash-wave, .d-name { animation: none !important; }
   .dash-spot .dash-spot-glow { transition: none; }
 }
 `;
 
-// Sắc riêng của từng thẻ số liệu: ô icon + quầng sáng góc thẻ
+// Sắc riêng của từng thẻ số liệu: ô icon pastel + quầng sáng góc thẻ
 const TONES: Record<string, { tile: string; glow: string }> = {
-  students: { tile: "bg-sky-50 text-sky-600", glow: "#38BDF8" },
-  classes: { tile: "bg-violet-50 text-violet-600", glow: "#A78BFA" },
-  tuition: { tile: "bg-amber-50 text-amber-600", glow: "#FFB547" },
-  payments: { tile: "bg-indigo-50 text-indigo-600", glow: "#818CF8" },
-  avg: { tile: "bg-cyan-50 text-cyan-600", glow: "#22D3EE" },
+  students: { tile: "bg-sky-100 text-sky-600", glow: "#38BDF8" },
+  classes: { tile: "bg-violet-100 text-violet-600", glow: "#A78BFA" },
+  tuition: { tile: "bg-amber-100 text-amber-600", glow: "#FFC145" },
+  payments: { tile: "bg-indigo-100 text-indigo-600", glow: "#818CF8" },
+  avg: { tile: "bg-cyan-100 text-cyan-600", glow: "#22D3EE" },
 };
 
-// Chọn chữ mận đậm hay trắng để luôn đọc rõ trên màu nền do người dùng chọn
+// Chọn chữ tối hay trắng để luôn đọc rõ trên màu nền do người dùng chọn
 const inkOn = (c: string) => {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(c).trim());
   if (!m) return "#ffffff";
   const n = parseInt(m[1], 16);
   const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-  return lum > 170 ? "rgb(var(--d-ink))" : "#ffffff";
+  return lum > 170 ? "rgb(var(--d-deep))" : "#ffffff";
 };
-// Ô màu đặc, có quầng sáng cùng màu để nổi bật
+// Ô màu đặc kiểu đất nặn: bóng nhẹ phía trên, gờ tối nhẹ phía dưới, quầng sáng cùng màu
 const solid = (c: string): CSSProperties => ({
   background: c,
   color: inkOn(c),
-  boxShadow: `0 8px 18px -8px ${c}`,
+  boxShadow: `0 6px 14px -6px ${c}, inset 0 -3px 0 rgba(0,0,0,0.08), inset 0 2px 0 rgba(255,255,255,0.35)`,
 });
 
 // Số chạy lên từ giá trị đang hiển thị tới giá trị mới (tắt khi người dùng bật "giảm chuyển động")
@@ -723,7 +783,7 @@ function CountNum({ value }: { value: number }) {
 function Spot({
   className,
   children,
-  tint = "rgb(var(--d-accent)/0.09)",
+  tint = "rgb(var(--d-accent)/0.1)",
   style,
 }: {
   className?: string;
@@ -751,7 +811,7 @@ function Spot({
   );
 }
 
-// Vòng tiến độ có gradient hổ phách (dùng cho tỉ lệ có mặt hôm nay)
+// Vòng tiến độ bo tròn có gradient màu chủ đạo (dùng cho tỉ lệ có mặt hôm nay)
 function ProgressRing({ pct, size = 76, stroke = 7, id = "dash-ring" }: { pct: number; size?: number; stroke?: number; id?: string }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
@@ -760,11 +820,11 @@ function ProgressRing({ pct, size = 76, stroke = 7, id = "dash-ring" }: { pct: n
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" aria-hidden="true">
       <defs>
         <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#FFD27A" />
-          <stop offset="100%" stopColor="#FF8A5B" />
+          <stop offset="0%" style={{ stopColor: "rgb(var(--d-bright))" }} />
+          <stop offset="100%" style={{ stopColor: "rgb(var(--d-ink))" }} />
         </linearGradient>
       </defs>
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth={stroke} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" style={{ stroke: "rgb(var(--d-line))" }} strokeWidth={stroke} />
       <circle
         cx={size / 2}
         cy={size / 2}
@@ -782,7 +842,7 @@ function ProgressRing({ pct, size = 76, stroke = 7, id = "dash-ring" }: { pct: n
 }
 
 // Vòng tròn nhỏ trên thẻ ca: số học sinh có mặt / sĩ số (nền trắng, màu lục = có mặt)
-function CountRing({ present, total, size = 56, stroke = 5, id }: { present: number; total: number; size?: number; stroke?: number; id: string }) {
+function CountRing({ present, total, size = 56, stroke = 6, id }: { present: number; total: number; size?: number; stroke?: number; id: string }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const pct = total > 0 ? Math.min(100, Math.max(0, (present / total) * 100)) : 0;
@@ -791,11 +851,11 @@ function CountRing({ present, total, size = 56, stroke = 5, id }: { present: num
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" aria-hidden="true">
         <defs>
           <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#34D399" />
-            <stop offset="100%" stopColor="#059669" />
+            <stop offset="0%" stopColor="#6EE7B7" />
+            <stop offset="100%" stopColor="#10B981" />
           </linearGradient>
         </defs>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#E4E4E7" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" style={{ stroke: "rgb(var(--d-line))" }} strokeWidth={stroke} />
         {pct > 0 && (
           <circle
             cx={size / 2}
@@ -811,15 +871,15 @@ function CountRing({ present, total, size = 56, stroke = 5, id }: { present: num
           />
         )}
       </svg>
-      <span className="absolute text-[13px] font-bold tabular-nums leading-none text-zinc-900">
+      <span className={cn("absolute text-[13px] font-extrabold tabular-nums leading-none", T_DEEP)}>
         {present}
-        <span className="font-semibold text-zinc-400">/{total}</span>
+        <span className={cn("font-bold", T_FAINT)}>/{total}</span>
       </span>
     </div>
   );
 }
 
-// Đầu popup: ô icon mận đậm + tiêu đề + tổng tiền lớn, quầng hổ phách mờ ở góc
+// Đầu popup: ô icon kẹo + tiêu đề + tổng tiền lớn, nền pastel loang và vài ngôi sao nhỏ
 function ModalHead({
   icon: Icon,
   title,
@@ -832,17 +892,21 @@ function ModalHead({
   children?: ReactNode;
 }) {
   return (
-    <DialogHeader className="relative shrink-0 space-y-4 overflow-hidden border-b border-zinc-100 bg-gradient-to-b from-zinc-50/80 to-white px-6 py-6 text-left">
+    <DialogHeader
+      className="relative shrink-0 space-y-4 overflow-hidden border-b-2 border-dashed border-[color:rgb(var(--d-line))] px-6 py-6 text-left"
+      style={{ backgroundImage: "linear-gradient(180deg, rgb(var(--d-hero-a)/0.6) 0%, #ffffff 100%)" }}
+    >
       <div className="relative flex items-center gap-3">
-        <div className="grid h-10 w-10 place-items-center rounded-2xl text-[#FFB547] shadow-lg shadow-[color:rgb(var(--d-ink)/0.25)]" style={ICON_TILE_BG}>
-          <Icon className="h-[18px] w-[18px]" />
+        <div className="grid h-11 w-11 place-items-center rounded-2xl text-[#FFC145] shadow-[0_4px_0_0_rgb(var(--d-ink-hover))]" style={ICON_TILE_BG}>
+          <Icon className="h-5 w-5" />
         </div>
-        <DialogTitle className="text-sm font-medium text-zinc-500">{title}</DialogTitle>
+        <DialogTitle className={cn("text-sm font-bold", T_MUTE)}>{title}</DialogTitle>
       </div>
-      <div className="relative text-4xl font-extrabold tabular-nums tracking-tight text-zinc-900">{total}</div>
+      <div className={cn("relative text-4xl font-extrabold tabular-nums tracking-tight", DISPLAY, T_DEEP)}>{total}</div>
       {children && <div className="relative">{children}</div>}
-      <div aria-hidden className="pointer-events-none absolute -right-10 -top-16 h-44 w-44 rounded-full bg-[#FFB547]/20 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute -left-16 -top-20 h-40 w-40 rounded-full bg-[color:rgb(var(--d-glow-a)/0.1)] blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -right-10 -top-16 h-44 w-44 rounded-full bg-[#FFC145]/30 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -left-16 -top-20 h-40 w-40 rounded-full bg-[color:rgb(var(--d-glow-a)/0.25)] blur-3xl" />
+      <Sparkles aria-hidden className="dash-twinkle pointer-events-none absolute right-16 top-5 h-5 w-5 text-[#FFC145]" />
     </DialogHeader>
   );
 }
@@ -1551,34 +1615,41 @@ export default function Dashboard() {
   const evList = events.data || [];
   const allPresentAttendance = (attendanceAll.data || []).filter((a: any) => a.present);
   const payList = payments.data || [];
+  const classById = new Map<string, any>((classes.data || []).map((c: any) => [String(c.id), c]));
+  const eventById = new Map<string, any>(evList.map((e: any) => [String(e.id), e]));
+
+  // Học phí 1 buổi của một lượt điểm danh, theo thứ tự ưu tiên:
+  //  1. fee_override: số tiền nhập riêng cho đúng buổi đó (kể cả 0 = miễn phí buổi đó)
+  //  2. mức học phí ghi riêng trên hồ sơ học sinh (nếu có)
+  //  3. học phí 1 buổi của LỚP có buổi đó (cùng nguồn với thẻ "Tổng học phí kỳ sắp tới" và phần "Tính học phí đến ngày")
+  // Trước đây thiếu bước 3 nên học sinh không có mức riêng trên hồ sơ bị tính 0 đ dù đã học.
+  const sessionFeeOf = (a: any, ev: any, s: any): number => {
+    if (a.fee_override != null) return Number(a.fee_override) || 0;
+    const own = Number(s.fee_per_session || s.tuition_fee || s.fee || 0);
+    if (own > 0) return own;
+    return Number(classById.get(String(ev?.class_id))?.fee_per_session || 0);
+  };
 
   students.forEach((s: any) => {
     const isBySession = isBySessionStudent(s);
 
     if (isBySession) {
       const studentAtts = allPresentAttendance.filter((a: any) => String(a.student_id) === String(s.id));
+      const studentPays = payList.filter((p: any) => String(p.student_id) === String(s.id));
       const unpaidAtts: any[] = [];
       studentAtts.forEach((a: any) => {
-        const ev = evList.find((e: any) => String(e.id) === String(a.event_id));
+        const ev = eventById.get(String(a.event_id));
         if (!ev || !ev.event_date) return;
         const dateStr = String(ev.event_date).slice(0, 10);
 
-        const isPaid = payList.some((p: any) => {
-          if (String(p.student_id) !== String(s.id)) return false;
-          if (String(p.attendance_id) === String(a.id)) return true;
-          if (Array.isArray(p.attendance_ids) && p.attendance_ids.map(String).includes(String(a.id))) return true;
-          if (p.period_start && p.period_end && dateStr >= p.period_start && dateStr <= p.period_end) return true;
-          return false;
-        });
+        // Cùng cách xác định "Đã thu" với các thẻ còn lại (attendance_id / attendance_ids / khoảng period_start – period_end)
+        const isPaid = isSessionCollected(studentPays, { date: dateStr } as SessionItem, a);
         if (!isPaid) {
-          unpaidAtts.push({ ...a, event_date: ev.event_date });
+          unpaidAtts.push({ ...a, event_date: ev.event_date, session_fee: sessionFeeOf(a, ev, s) });
         }
       });
       if (unpaidAtts.length > 0) {
-        const totalFee = unpaidAtts.reduce((sum: number, a: any) => {
-          const fee = a.fee_override != null ? Number(a.fee_override) : Number(s.fee_per_session || s.tuition_fee || s.fee || 0);
-          return sum + fee;
-        }, 0);
+        const totalFee = unpaidAtts.reduce((sum: number, a: any) => sum + a.session_fee, 0);
         rawUpcoming.push({
           studentId: s.id,
           studentName: s.name,
@@ -1593,16 +1664,26 @@ export default function Dashboard() {
       cycles.forEach((c) => {
         const attInCycle = allPresentAttendance.filter((a: any) => {
           if (String(a.student_id) !== String(s.id)) return false;
-          const ev = evList.find((e: any) => String(e.id) === String(a.event_id));
+          const ev = eventById.get(String(a.event_id));
           if (!ev || !ev.event_date) return false;
           const evDate = new Date(ev.event_date);
           return evDate >= c.start && evDate <= c.end;
         });
         if (attInCycle.length > 0) {
-          const cycleAmount = attInCycle.reduce((sum: number, a: any) => {
+          let cycleAmount = attInCycle.reduce((sum: number, a: any) => {
             const fee = a.fee_override != null ? Number(a.fee_override) : Number(s.fee_per_session || s.fee_per_month || s.tuition_fee || 0);
             return sum + fee;
           }, 0);
+          // Học sinh theo tháng không có mức học phí riêng trên hồ sơ (và không có buổi nào nhập riêng số tiền):
+          // lấy học phí tháng của từng LỚP đã học trong kỳ, mỗi lớp tính 1 lần (giống cách thẻ "Tổng học phí kỳ sắp tới" tính)
+          if (cycleAmount <= 0 && !attInCycle.some((a: any) => a.fee_override != null)) {
+            const classIds = new Set<string>();
+            attInCycle.forEach((a: any) => {
+              const cid = eventById.get(String(a.event_id))?.class_id;
+              if (cid != null) classIds.add(String(cid));
+            });
+            cycleAmount = Array.from(classIds).reduce((sum, cid) => sum + Number(classById.get(cid)?.fee_per_month || 0), 0);
+          }
           const isPaid = payList.some((p: any) => {
             return String(p.student_id) === String(s.id) && (p.cycle_label === c.label || p.cycle_label?.includes(c.label));
           });
@@ -1667,14 +1748,14 @@ export default function Dashboard() {
 
   /* ---------------- GIAO DIỆN ----------------
      Bố cục (từ trên xuống):
-       1. Phần chào aurora + thẻ kính mờ "Ca tiếp theo" (đếm ngược theo phút, nút vào lớp, tỉ lệ có mặt hôm nay).
+       1. Phần chào pastel + thẻ kính mờ "Ca tiếp theo" (đếm ngược theo phút, nút vào lớp, tỉ lệ có mặt hôm nay).
        2. Lịch 7 ngày tới: chọn từng ngày để xem các ca.
        3. Điểm danh nhanh: lưới thẻ lớn theo ca (giờ, trạng thái, vòng tròn số có mặt, chip học sinh, nút Nhật ký / Vào lớp).
           Ngay dưới là phần riêng "Tính học phí đến ngày" (điều khiển + tổng tiền bên trái, danh sách từng học sinh bên phải).
-       4. Tổng quan theo kỳ lọc kiểu bento: thẻ lớn học phí dự kiến + phân bổ theo ngày thu, học phí kỳ sắp tới,
+       4. Tổng quan theo kỳ lọc kiểu bento: thẻ kẹo lớn học phí dự kiến + phân bổ theo ngày thu, học phí kỳ sắp tới,
           lương mặc định, biểu đồ có mặt 14 ngày, ba thẻ đếm gọn.
        5. Thanh lưu nổi ở đáy màn hình khi còn thay đổi chưa lưu.
-     Chữ nào cũng nằm trong thẻ trắng đặc hoặc khối mận đậm nên đọc rõ trên mọi hình nền. */
+     Chữ nào cũng nằm trong thẻ trắng đặc hoặc khối pastel / kẹo đặc nên đọc rõ trên mọi hình nền. */
   const vi = lang === "vi";
 
   // Màu riêng của từng học sinh, dùng chung bảng màu với trang Học sinh
@@ -1683,7 +1764,7 @@ export default function Dashboard() {
     [students],
   );
   const colorOf = (id: any) => studentColorMap.get(String(id)) || resolveStudentColor(null, String(id));
-  const avatarBase = "grid shrink-0 place-items-center font-semibold";
+  const avatarBase = "grid shrink-0 place-items-center font-extrabold";
 
   const DOW_SHORT = vi ? ["CN", "T2", "T3", "T4", "T5", "T6", "T7"] : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -1768,16 +1849,17 @@ export default function Dashboard() {
     return (
       <div>
         {open && (
-          <div className="space-y-4 bg-zinc-50/60 p-5">
+          <div className={cn("space-y-4 p-5", BG_SOFT)}>
             {present.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-4 py-5 text-center text-xs text-zinc-500">
+              <div className={cn("rounded-3xl border-2 border-dashed bg-white px-4 py-6 text-center text-xs font-semibold", B_LINE, T_MUTE)}>
+                <div aria-hidden className="mb-1 text-2xl">🌱</div>
                 {vi
                   ? "Chưa có học sinh nào được đánh dấu có mặt. Đóng cửa sổ này, chạm tên học sinh có mặt rồi quay lại ghi nhật ký."
                   : "No students are marked present yet. Close this window, mark the students who are present, then come back."}
               </div>
             ) : (
               <>
-                <p className="text-xs text-zinc-500">
+                <p className={cn("text-xs font-semibold", T_MUTE)}>
                   {vi
                     ? `Nội dung và bài tập áp dụng chung cho ${present.length} học sinh có mặt, hiện trong hóa đơn gửi phụ huynh.`
                     : `Lesson content and homework apply to all ${present.length} present students and appear on the parent invoice.`}
@@ -1795,7 +1877,7 @@ export default function Dashboard() {
                       onChange={(e) => setShiftField(evId, "content", e.target.value)}
                     />
                     {contentShared.mixed && draft?.content === undefined && (
-                      <p className="mt-1 text-[11px] text-amber-700">
+                      <p className="mt-1 text-[11px] font-semibold text-amber-700">
                         {vi
                           ? "Các học sinh đang có nội dung khác nhau, nhập ở đây sẽ ghi đè cho cả ca."
                           : "Students currently have different entries; typing here overwrites them for the whole shift."}
@@ -1813,7 +1895,7 @@ export default function Dashboard() {
                       onChange={(e) => setShiftField(evId, "homework", e.target.value)}
                     />
                     {homeworkShared.mixed && draft?.homework === undefined && (
-                      <p className="mt-1 text-[11px] text-amber-700">
+                      <p className="mt-1 text-[11px] font-semibold text-amber-700">
                         {vi
                           ? "Các học sinh đang có bài tập khác nhau, nhập ở đây sẽ ghi đè cho cả ca."
                           : "Students currently have different entries; typing here overwrites them for the whole shift."}
@@ -1822,7 +1904,7 @@ export default function Dashboard() {
                   </div>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {present.map((student: any) => {
                     const key = sk(evId, student.id);
                     const defaultOpen = present.length <= 2;
@@ -1832,32 +1914,32 @@ export default function Dashboard() {
                     const testN = cleanTests(tests).length;
                     const note = noteOf(evId, student.id);
                     return (
-                      <div key={student.id} className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
+                      <div key={student.id} className={cn("overflow-hidden rounded-3xl border-2 bg-white", B_LINE)}>
                         <button
                           type="button"
                           aria-expanded={sOpen}
                           onClick={() => setOpenStudentLog((o) => ({ ...o, [key]: !(o[key] ?? defaultOpen) }))}
-                          className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-zinc-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:rgb(var(--d-ink)/0.4)]"
+                          className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-[color:rgb(var(--d-soft))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:rgb(var(--d-ink)/0.4)]"
                         >
                           <span className="flex min-w-0 flex-wrap items-center gap-2">
-                            <span className={cn(avatarBase, "h-8 w-8 rounded-full text-xs")} style={solid(colorOf(student.id))}>
+                            <span className={cn(avatarBase, "h-9 w-9 rounded-full text-xs")} style={solid(colorOf(student.id))}>
                               {student.name ? student.name.slice(0, 1).toUpperCase() : "?"}
                             </span>
-                            <span className="truncate text-sm font-semibold text-zinc-900">{student.name}</span>
+                            <span className={cn("truncate text-sm font-extrabold", T_DEEP)}>{student.name}</span>
                             {testN > 0 && (
-                              <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-700">
+                              <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-700">
                                 {testN} {vi ? "bài kiểm tra" : testN > 1 ? "tests" : "test"}
                               </span>
                             )}
                             {note.trim() !== "" && (
-                              <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">{vi ? "Có ghi chú" : "Has note"}</span>
+                              <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-700">{vi ? "Có ghi chú" : "Has note"}</span>
                             )}
                           </span>
-                          <ChevronDown className={cn("h-4 w-4 shrink-0 text-zinc-400 transition-transform", sOpen && "rotate-180")} />
+                          <ChevronDown className={cn("h-4 w-4 shrink-0 transition-transform duration-300", T_FAINT, sOpen && "rotate-180")} />
                         </button>
 
                         {sOpen && (
-                          <div className="grid gap-3 border-t border-zinc-100 p-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+                          <div className={cn("grid gap-3 border-t-2 border-dashed p-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]", B_LINE)}>
                             <div className="min-w-0">
                               <LogLabel icon={ClipboardCheck} text={vi ? "Bài kiểm tra" : "Tests"} />
                               <div className="space-y-2">
@@ -1867,7 +1949,7 @@ export default function Dashboard() {
                                       type="text"
                                       aria-label={`${vi ? "Tên bài kiểm tra" : "Test name"} ${i + 1}`}
                                       placeholder={vi ? "Tên bài kiểm tra" : "Test name"}
-                                      className={cn("h-9 min-w-0 flex-1", LOG_FIELD)}
+                                      className={cn("h-10 min-w-0 flex-1", LOG_FIELD)}
                                       value={tItem.name}
                                       onChange={(e) => {
                                         const v = e.target.value;
@@ -1879,7 +1961,7 @@ export default function Dashboard() {
                                       inputMode="decimal"
                                       aria-label={`${vi ? "Điểm kiểm tra" : "Test score"} ${i + 1}`}
                                       placeholder={vi ? "Điểm" : "Score"}
-                                      className={cn("h-9 w-16 shrink-0 text-center font-semibold tabular-nums", LOG_FIELD)}
+                                      className={cn("h-10 w-16 shrink-0 text-center font-extrabold tabular-nums", LOG_FIELD)}
                                       value={tItem.score}
                                       onChange={(e) => {
                                         const v = e.target.value;
@@ -1891,7 +1973,9 @@ export default function Dashboard() {
                                       aria-label={`${vi ? "Xóa bài kiểm tra" : "Remove test"} ${i + 1}`}
                                       onClick={() => mutateTests(evId, student.id, (items) => items.filter((_, j) => j !== i))}
                                       className={cn(
-                                        "grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-zinc-200 text-zinc-400 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]",
+                                        "grid h-10 w-10 shrink-0 place-items-center rounded-2xl border-2 transition-all duration-200 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]",
+                                        B_LINE,
+                                        T_FAINT,
                                         tests.length > 1 || !isBlankTest(tItem) ? "" : "invisible",
                                       )}
                                     >
@@ -1903,7 +1987,11 @@ export default function Dashboard() {
                                   type="button"
                                   disabled={lastBlank}
                                   onClick={() => mutateTests(evId, student.id, (items) => [...items, { ...EMPTY_TEST }])}
-                                  className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-dashed border-zinc-300 px-3 text-xs font-medium text-zinc-600 transition-colors hover:border-zinc-400 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                                  className={cn(
+                                    "inline-flex h-9 items-center gap-1.5 rounded-full border-2 border-dashed px-3.5 text-xs font-bold transition-all duration-200 hover:-translate-y-0.5 hover:bg-[color:rgb(var(--d-soft))] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:bg-transparent",
+                                    B_LINE,
+                                    T_MUTE,
+                                  )}
                                 >
                                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                                   {vi ? "Thêm bài kiểm tra" : "Add test"}
@@ -1916,7 +2004,7 @@ export default function Dashboard() {
                                 type="text"
                                 aria-label={vi ? "Ghi chú" : "Note"}
                                 placeholder={vi ? "Nhận xét thêm cho phụ huynh..." : "Extra comments for parents..."}
-                                className={cn("h-9", LOG_FIELD)}
+                                className={cn("h-10", LOG_FIELD)}
                                 value={note}
                                 onChange={(e) => {
                                   const v = e.target.value;
@@ -1931,7 +2019,7 @@ export default function Dashboard() {
                   })}
                 </div>
 
-                <p className="text-[11px] text-zinc-400">
+                <p className={cn("text-[11px] font-semibold", T_FAINT)}>
                   {vi
                     ? "Bấm “Lưu điểm danh” để lưu cùng lúc. Nội dung và bài tập chung để trống thì giữ nguyên dữ liệu cũ."
                     : "Press “Save attendance” to save everything at once. Leaving shared content or homework empty keeps the existing entries."}
@@ -1990,22 +2078,22 @@ export default function Dashboard() {
   const renderSessionRow = (sess: SessionItem, student: any, status?: string) => {
     const dow = new Date(`${sess.date}T00:00:00`).getDay();
     return (
-      <div key={sess.key} className="flex items-center gap-3 rounded-xl border border-zinc-100 bg-white px-2.5 py-2">
-        <div className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-zinc-100 text-center leading-none">
+      <div key={sess.key} className={cn("flex items-center gap-3 rounded-2xl border-2 bg-white px-2.5 py-2", B_LINE)}>
+        <div className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-2xl text-center leading-none", BG_SOFT2)}>
           <div>
-            <div className="text-[9px] font-semibold uppercase tracking-wide text-zinc-500">{DOW_SHORT[dow]}</div>
-            <div className="mt-1 text-xs font-semibold tabular-nums text-zinc-900">{shortDate(sess.date)}</div>
+            <div className={cn("text-[9px] font-extrabold uppercase tracking-wide", T_MUTE)}>{DOW_SHORT[dow]}</div>
+            <div className={cn("mt-1 text-xs font-extrabold tabular-nums", T_DEEP)}>{shortDate(sess.date)}</div>
           </div>
         </div>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold text-zinc-900">{sess.className}</div>
-          <div className="truncate text-xs tabular-nums text-zinc-500">
+          <div className={cn("truncate text-sm font-extrabold", T_DEEP)}>{sess.className}</div>
+          <div className={cn("truncate text-xs font-semibold tabular-nums", T_MUTE)}>
             {sess.start} – {sess.end}
             {status ? ` · ${status}` : ""}
           </div>
         </div>
         {isBySessionStudent(student) && (
-          <span className="shrink-0 text-sm font-semibold tabular-nums text-zinc-900">
+          <span className={cn("shrink-0 text-sm font-extrabold tabular-nums", T_DEEP)}>
             {formatVND(Number((classes.data || []).find((c: any) => String(c.id) === sess.classId)?.fee_per_session || 0))}
           </span>
         )}
@@ -2021,6 +2109,7 @@ export default function Dashboard() {
       : today.getHours() < 18
       ? vi ? "Chào buổi chiều" : "Good afternoon"
       : vi ? "Chào buổi tối" : "Good evening";
+  const greetEmoji = today.getHours() < 11 ? "🌤️" : today.getHours() < 14 ? "☀️" : today.getHours() < 18 ? "🌼" : "🌙";
   const dateLabel = today.toLocaleDateString(vi ? "vi-VN" : "en-US", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" });
   const displayName = (profile as any)?.brand_name || profile?.display_name || brandName;
 
@@ -2052,9 +2141,9 @@ export default function Dashboard() {
     const mm = Math.max(m, 0);
     const h = Math.floor(mm / 60);
     const r = mm % 60;
-    const unit = (txt: string) => <span className="ml-1 mr-2 text-sm font-medium text-white/55">{txt}</span>;
+    const unit = (txt: string) => <span className={cn("ml-1 mr-2 text-sm font-bold", T_MUTE)}>{txt}</span>;
     return (
-      <span className={cn(MONO, "text-4xl font-bold tabular-nums tracking-tight text-[#FFD27A]")}>
+      <span className={cn(DISPLAY, "text-5xl font-extrabold leading-none tabular-nums tracking-tight", T_INK)}>
         {h > 0 && (
           <>
             {h}
@@ -2069,7 +2158,7 @@ export default function Dashboard() {
   const scrollToAttendance = () => document.getElementById("diem-danh")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   // Màu chủ đạo: màu đã chọn trên trình duyệt này (nếu có), không thì DEFAULT_BRAND ở đầu file
-  const defaultBrand = normalizeHex(DEFAULT_BRAND) ?? "#3B1553";
+  const defaultBrand = normalizeHex(DEFAULT_BRAND) ?? "#EC4899";
   const [brand, setBrand] = useState<string>(() => readStoredBrand() ?? defaultBrand);
   const [brandDraft, setBrandDraft] = useState<string>(brand);
   const [showThemeModal, setShowThemeModal] = useState(false);
@@ -2145,32 +2234,35 @@ export default function Dashboard() {
   const currentOnly = Math.max(0, totalUpcomingFee - totalOverdueFee);
   const overduePct = totalUpcomingFee > 0 ? Math.round((totalOverdueFee / totalUpcomingFee) * 100) : 0;
 
-  const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink))] focus-visible:ring-offset-2 focus-visible:ring-offset-white";
+  const focusRing = "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)]";
   const rise = (ms: number) => ({ "--d": `${ms}ms` }) as CSSProperties;
 
   // Thẻ đếm gọn ở hàng cuối của phần tổng quan
   const renderCounter = (key: "students" | "classes" | "payments", to: string, label: string, value: number, sub: string, Icon: any, delay: number) => {
     const tone = TONES[key];
     return (
-      <Link key={key} to={to} className={cn("group block rounded-[28px] lg:col-span-4", focusRing)}>
+      <Link key={key} to={to} className={cn("group block rounded-[32px] lg:col-span-4", focusRing)}>
         <Spot
-          tint="rgb(var(--d-accent)/0.08)"
-          className={cn(CARD, "dash-rise flex h-full items-center gap-4 overflow-hidden p-4 transition-shadow duration-200 hover:shadow-[0_2px_4px_rgb(var(--d-ink)/0.05),0_22px_44px_-18px_rgb(var(--d-ink)/0.3)] sm:p-5")}
+          tint="rgb(var(--d-accent)/0.1)"
+          className={cn(
+            CARD,
+            "dash-rise flex h-full items-center gap-4 overflow-hidden p-4 transition-all duration-300 group-hover:-translate-y-1 group-hover:shadow-[0_7px_0_0_rgb(var(--d-line)),0_32px_48px_-28px_rgb(var(--d-ink)/0.5)] sm:p-5",
+          )}
           style={rise(delay)}
         >
-          <div className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-2xl", tone.tile)}>
-            <Icon className="h-5 w-5" />
+          <div className={cn("grid h-14 w-14 shrink-0 place-items-center rounded-[20px] transition-transform duration-300 group-hover:rotate-6 group-hover:scale-110", SPRING, tone.tile)}>
+            <Icon className="h-6 w-6" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-xs font-medium text-zinc-500">{label}</div>
+            <div className={cn("text-xs font-bold", T_MUTE)}>{label}</div>
             <div className="mt-0.5 flex items-baseline gap-2">
-              <span className="text-3xl font-extrabold tabular-nums tracking-tight text-zinc-900">
-                {loading ? <Skeleton className="inline-block h-7 w-12 align-middle" /> : <CountNum value={value} />}
+              <span className={cn(DISPLAY, "text-4xl font-extrabold leading-none tabular-nums tracking-tight", T_DEEP)}>
+                {loading ? <Skeleton className="inline-block h-8 w-12 rounded-xl align-middle" /> : <CountNum value={value} />}
               </span>
-              <span className="truncate text-xs text-zinc-400">{sub}</span>
+              <span className={cn("truncate text-xs font-semibold", T_FAINT)}>{sub}</span>
             </div>
           </div>
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-zinc-100 text-zinc-400 transition-colors duration-200 group-hover:bg-[color:rgb(var(--d-ink))] group-hover:text-[#FFB547]">
+          <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-full transition-all duration-300 group-hover:bg-[color:rgb(var(--d-ink))] group-hover:text-[#FFC145]", BG_SOFT2, T_FAINT)}>
             <ArrowUpRight className="h-4 w-4" />
           </span>
         </Spot>
@@ -2186,92 +2278,110 @@ export default function Dashboard() {
   ];
   const segBtn = (active: boolean) =>
     cn(
-      "h-8 rounded-full px-3.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]",
-      active ? "bg-[color:rgb(var(--d-ink))] text-white shadow-sm" : "text-zinc-500 hover:text-zinc-900"
+      "h-9 rounded-full px-4 text-sm font-bold transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)]",
+      SPRING,
+      active
+        ? "bg-[color:rgb(var(--d-ink))] text-white shadow-[0_3px_0_0_rgb(var(--d-ink-hover))]"
+        : "text-[color:rgb(var(--d-mute))] hover:bg-white/80 hover:text-[color:rgb(var(--d-deep))]",
     );
-  const datePill = "flex h-9 items-center gap-2 rounded-full border border-zinc-200 bg-white px-3.5 text-sm focus-within:border-[color:rgb(var(--d-ink))] focus-within:ring-2 focus-within:ring-[color:rgb(var(--d-ink)/0.1)]";
+  const datePill = cn(
+    "flex h-10 items-center gap-2 rounded-full border-2 bg-white px-4 text-sm font-bold transition-all focus-within:border-[color:rgb(var(--d-ink))] focus-within:ring-4 focus-within:ring-[color:rgb(var(--d-ink)/0.12)]",
+    B_LINE,
+    T_DEEP,
+  );
+  const dateInput = cn("bg-transparent font-bold focus:outline-none", T_DEEP);
 
   return (
-    <div className={cn("mx-auto max-w-7xl space-y-5 pb-12", hasPending && "pb-28", FONT)}>
+    <div className={cn("dash-root mx-auto max-w-7xl space-y-5 pb-12", hasPending && "pb-28", FONT, T_DEEP)}>
       <style>{DASH_CSS + paletteCss(palette)}</style>
 
-      {/* ========== 1. PHẦN CHÀO (aurora) + CA TIẾP THEO ========== */}
+      {/* ========== 1. PHẦN CHÀO (pastel) + CA TIẾP THEO ========== */}
       <section
-        className="dash-rise relative isolate overflow-hidden rounded-[36px] p-6 text-white shadow-[0_30px_60px_-30px_rgb(var(--d-ink)/0.85)] sm:p-9"
+        className={cn(
+          "dash-rise relative isolate overflow-hidden rounded-[40px] border-2 border-white p-6 sm:p-9",
+          "shadow-[0_6px_0_0_rgb(var(--d-line)),0_36px_64px_-36px_rgb(var(--d-ink)/0.55)]",
+        )}
         style={HERO_BG}
       >
         <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-          <div className="dash-aurora-a absolute -left-24 -top-32 h-96 w-96 rounded-full bg-[color:rgb(var(--d-glow-a)/0.6)] blur-[90px]" />
-          <div className="dash-aurora-b absolute -right-16 -top-10 h-[26rem] w-[26rem] rounded-full bg-[#FFB547]/40 blur-[100px]" />
-          <div className="dash-aurora-c absolute -bottom-44 left-1/3 h-96 w-96 rounded-full bg-[color:rgb(var(--d-glow-c)/0.3)] blur-[100px]" />
+          <div className="dash-aurora-a absolute -left-20 -top-28 h-80 w-80 rounded-full bg-[color:rgb(var(--d-glow-a)/0.5)] blur-[70px]" />
+          <div className="dash-aurora-b absolute -right-10 -top-12 h-96 w-96 rounded-full bg-[#FFD98A]/70 blur-[80px]" />
+          <div className="dash-aurora-c absolute -bottom-40 left-1/3 h-80 w-80 rounded-full bg-[color:rgb(var(--d-glow-c)/0.5)] blur-[80px]" />
           <div className="absolute inset-0" style={DOT_BG} />
+          <Star className="dash-float absolute right-[5%] top-[8%] h-7 w-7 fill-[#FFC145] text-[#FFC145]" />
+          <Sparkles className="dash-twinkle absolute left-[46%] top-[6%] h-6 w-6 text-white" />
+          <Heart className="dash-float-slow absolute bottom-[9%] right-[40%] h-5 w-5 fill-white/80 text-white/80" />
+          <span className="dash-float-slow absolute bottom-[12%] left-[4%] h-6 w-6 rounded-full border-4 border-white/80" />
+          <span className="dash-twinkle absolute bottom-[7%] right-[20%] h-3 w-3 rounded-full bg-white" />
+          <span className="dash-float absolute left-[34%] top-[40%] h-3 w-3 rounded-full bg-[#FFC145]/80" />
         </div>
 
         <div className="relative grid gap-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-stretch">
           <div className="flex min-w-0 flex-col justify-between gap-8">
             <div className="space-y-5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-[#FFB547] ring-1 ring-white/10">
-                  <Sparkles className="h-3.5 w-3.5" />
+                <span className={cn("inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold shadow-[0_3px_0_0_rgb(var(--d-line))]", T_INK)}>
+                  <Sparkles className="h-3.5 w-3.5 fill-[#FFC145] text-[#FFC145]" />
                   {t.dashboard || (vi ? "Bảng điều khiển" : "Dashboard")}
                 </span>
-                <span className="text-xs font-medium text-white/60 first-letter:uppercase">{dateLabel}</span>
+                <span className={cn("text-xs font-bold first-letter:uppercase", T_MUTE)}>{dateLabel}</span>
               </div>
-              <h1 className="text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl">
+              <h1 className={cn(DISPLAY, "text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-6xl", T_DEEP)}>
                 {greeting},
                 <br />
-                <span className="dash-sheen bg-gradient-to-r from-[#FFD27A] via-[#FF9A6B] to-[#FFD27A] bg-clip-text text-transparent">{displayName}</span>
+                <span className="d-name">{displayName}</span>{" "}
+                <span aria-hidden className="dash-wave">{greetEmoji}</span>
               </h1>
-              <p className="max-w-md text-sm leading-relaxed text-white/65">{heroSub}</p>
+              <p className={cn("max-w-md text-sm font-semibold leading-relaxed", T_MUTE)}>{heroSub}</p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setShowExpectedModal(true)}
                 className={cn(
                   CHIP_BTN,
-                  unpaidStudentCount > 0 && "border-[#FFB547]/40 bg-[#FFB547]/15 text-[#FFD9A0] hover:bg-[#FFB547]/25",
+                  unpaidStudentCount > 0 && "border-[#FFE3A6] bg-[#FFF3D1] text-[#7A4500] hover:bg-[#FFF3D1]",
                 )}
               >
                 {unpaidStudentCount > 0 ? (
                   <>
-                    <Hourglass className="h-4 w-4 text-[#FFB547]" />
+                    <Hourglass className="h-4 w-4 text-[#E08A00]" />
                     <span className="tabular-nums">
                       {vi ? "Chưa thu" : "Unpaid"} {formatVND(expectedTotal)}
                     </span>
-                    <span className="text-white/50">·</span>
+                    <span className="opacity-40">·</span>
                     <span className="tabular-nums">
                       {unpaidStudentCount} {vi ? "HS" : "students"}
                     </span>
                   </>
                 ) : (
                   <>
-                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                    <CheckCircle2 className="h-4 w-4 text-emerald-500" />
                     {vi ? "Đã thu đủ học phí" : "All tuition collected"}
                   </>
                 )}
               </button>
               <span className={CHIP}>
-                <Clock className="h-4 w-4 text-[#FFB547]" />
+                <Clock className="h-4 w-4 text-[color:rgb(var(--d-accent))]" />
                 {vi ? `${todayShiftGroups.length} ca học hôm nay` : `${todayShiftGroups.length} classes today`}
               </span>
               <BackgroundPicker vi={vi} className={CHIP_BTN} />
               <button type="button" onClick={() => setShowThemeModal(true)} className={CHIP_BTN}>
-                <span aria-hidden className="h-4 w-4 rounded-full ring-2 ring-white/70" style={{ background: brand }} />
+                <span aria-hidden className="h-4 w-4 rounded-full ring-2 ring-white shadow-sm" style={{ background: brand }} />
                 {vi ? "Màu chủ đạo" : "Theme color"}
               </button>
             </div>
           </div>
 
           {/* Thẻ kính mờ: ca đang diễn ra / sắp tới + tỉ lệ có mặt hôm nay */}
-          <div className={cn(GLASS, "relative flex min-w-0 flex-col justify-between gap-6 overflow-hidden rounded-[28px] p-5 sm:p-6")}>
+          <div className={cn(GLASS, "relative flex min-w-0 flex-col justify-between gap-6 overflow-hidden rounded-[32px] p-5 sm:p-6")}>
             <div className="flex items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-white/60">
+              <span className={cn("inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.14em]", T_MUTE)}>
                 {nextUp?.status === "live" ? (
-                  <span className="relative flex h-2 w-2">
+                  <span className="relative flex h-2.5 w-2.5">
                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/70 motion-reduce:animate-none" />
-                    <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
                   </span>
                 ) : (
                   <Timer className="h-3.5 w-3.5" />
@@ -2287,7 +2397,7 @@ export default function Dashboard() {
                   href={nextOnline.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#FFB547] px-3.5 text-xs font-semibold text-[color:rgb(var(--d-ink))] shadow-sm shadow-[#FFB547]/40 transition-colors hover:bg-[#ffa726] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                  className={cn(BTN_SUN, "h-9 px-4 text-xs")}
                 >
                   <Video className="h-3.5 w-3.5" />
                   {vi ? "Vào lớp" : "Join class"}
@@ -2299,13 +2409,13 @@ export default function Dashboard() {
             {nextUp ? (
               <div className="space-y-4">
                 <div className="min-w-0">
-                  <div className="truncate text-xl font-bold tracking-tight">{nextUp.group.className}</div>
-                  <div className={cn(MONO, "mt-1 text-sm text-white/60")}>{nextUp.group.timeLabel}</div>
+                  <div className={cn(DISPLAY, "truncate text-2xl font-extrabold tracking-tight", T_DEEP)}>{nextUp.group.className}</div>
+                  <div className={cn(DISPLAY, "mt-0.5 text-sm font-bold tabular-nums", T_MUTE)}>{nextUp.group.timeLabel}</div>
                 </div>
                 {nextMins != null && (
                   <div className="flex flex-wrap items-baseline gap-x-1">
                     {renderDur(nextMins)}
-                    <span className="text-sm text-white/55">
+                    <span className={cn("text-sm font-bold", T_MUTE)}>
                       {nextUp.status === "live" ? (vi ? "nữa kết thúc" : "left") : vi ? "nữa bắt đầu" : "to start"}
                     </span>
                   </div>
@@ -2313,16 +2423,16 @@ export default function Dashboard() {
               </div>
             ) : (
               <div className="flex items-center gap-4">
-                <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/10 text-[#FFD27A] ring-1 ring-white/10">
-                  {todayShiftGroups.length === 0 ? <CalendarCheck2 className="h-6 w-6" /> : <CheckCheck className="h-6 w-6" />}
+                <div className={cn("grid h-16 w-16 shrink-0 place-items-center rounded-[22px] bg-white shadow-[0_4px_0_0_rgb(var(--d-line))]", T_INK)}>
+                  {todayShiftGroups.length === 0 ? <CalendarCheck2 className="h-7 w-7" /> : <CheckCheck className="h-7 w-7" />}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-lg font-bold leading-snug">
+                  <div className={cn(DISPLAY, "text-xl font-extrabold leading-snug", T_DEEP)}>
                     {todayShiftGroups.length === 0
                       ? vi ? "Hôm nay không có ca học" : "No classes today"
                       : vi ? "Đã xong các ca hôm nay" : "All done for today"}
                   </div>
-                  <div className="text-sm text-white/60">
+                  <div className={cn("text-sm font-semibold", T_MUTE)}>
                     {todayShiftGroups.length === 0
                       ? vi ? "Một ngày nhẹ nhàng." : "A light day."
                       : vi ? `${shiftsDone} ca đã kết thúc` : `${shiftsDone} classes finished`}
@@ -2331,16 +2441,16 @@ export default function Dashboard() {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-white/10 pt-4">
+            <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 border-t-2 border-dashed pt-4", B_LINE)}>
               <div className="relative grid shrink-0 place-items-center">
-                <ProgressRing pct={todayPct} size={56} stroke={5} />
-                <span className="absolute text-xs font-bold tabular-nums">{todayPct}%</span>
+                <ProgressRing pct={todayPct} size={60} stroke={7} />
+                <span className={cn("absolute text-xs font-extrabold tabular-nums", T_DEEP)}>{todayPct}%</span>
               </div>
               <div className="min-w-[9rem] flex-1">
-                <div className="whitespace-nowrap text-xs font-medium text-white/60">{vi ? "Điểm danh hôm nay" : "Today's attendance"}</div>
-                <div className="whitespace-nowrap text-lg font-bold tabular-nums">
+                <div className={cn("whitespace-nowrap text-xs font-bold", T_MUTE)}>{vi ? "Điểm danh hôm nay" : "Today's attendance"}</div>
+                <div className={cn(DISPLAY, "whitespace-nowrap text-xl font-extrabold tabular-nums", T_DEEP)}>
                   {todayPresentTotal}
-                  <span className="text-sm font-medium text-white/50">
+                  <span className={cn("text-sm font-bold", T_MUTE)}>
                     /{todayTotalStudents} {vi ? "có mặt" : "present"}
                   </span>
                 </div>
@@ -2349,7 +2459,11 @@ export default function Dashboard() {
                 <button
                   type="button"
                   onClick={scrollToAttendance}
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-xs font-semibold text-white ring-1 ring-white/15 transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+                  className={cn(
+                    "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-xs font-extrabold text-white shadow-[0_3px_0_0_rgb(var(--d-ink-hover))] transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0.5 active:shadow-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]",
+                    BG_INK,
+                    SPRING,
+                  )}
                 >
                   {vi ? "Điểm danh" : "Mark"}
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -2362,22 +2476,22 @@ export default function Dashboard() {
 
       {/* ========== 2. LỊCH 7 NGÀY TỚI ========== */}
       <section className={cn(CARD, "dash-rise p-4 sm:p-5")} style={rise(80)}>
-        <div className="flex flex-wrap items-center justify-between gap-3 px-1 pb-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-1 pb-4">
           <div className="flex items-center gap-3">
-            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[color:rgb(var(--d-tint))] text-[color:rgb(var(--d-accent))]">
-              <CalendarDays className="h-[18px] w-[18px]" />
+            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[color:rgb(var(--d-tint))] text-[color:rgb(var(--d-accent))]">
+              <CalendarDays className="h-5 w-5" />
             </div>
             <div>
-              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400">{vi ? "Lịch dạy" : "Schedule"}</div>
-              <h2 className="text-base font-bold leading-tight text-zinc-900">{vi ? "7 ngày tới" : "Next 7 days"}</h2>
+              <div className={cn("text-[11px] font-extrabold uppercase tracking-[0.14em]", T_FAINT)}>{vi ? "Lịch dạy" : "Schedule"}</div>
+              <h2 className={cn(DISPLAY, "text-lg font-extrabold leading-tight", T_DEEP)}>{vi ? "7 ngày tới" : "Next 7 days"}</h2>
             </div>
           </div>
-          <span className="rounded-full bg-zinc-100 px-3 py-1 text-xs font-medium tabular-nums text-zinc-600">
+          <span className={cn("rounded-full px-3.5 py-1.5 text-xs font-extrabold tabular-nums", BG_SOFT2, T_INK)}>
             {weekTotal} {vi ? "ca học" : "classes"}
           </span>
         </div>
 
-        <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5">
+        <div className="grid grid-cols-7 gap-1.5 sm:gap-3">
           {weekDays.map((d, i) => {
             const active = d.date === selDay.date;
             return (
@@ -2387,23 +2501,24 @@ export default function Dashboard() {
                 aria-pressed={active}
                 onClick={() => setWeekSel(d.date)}
                 className={cn(
-                  "flex flex-col items-center gap-1.5 rounded-2xl border px-1 py-2.5 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.4)] sm:py-3.5",
+                  "flex flex-col items-center gap-1.5 rounded-[22px] border-2 px-1 py-2.5 transition-all duration-300 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)] sm:py-3.5",
+                  SPRING,
                   active
-                    ? "border-[color:rgb(var(--d-ink))] bg-[color:rgb(var(--d-ink))] text-white shadow-lg shadow-[color:rgb(var(--d-ink)/0.25)]"
-                    : "border-zinc-200 bg-white hover:border-zinc-300 hover:bg-zinc-50",
-                  i === 0 && !active && "ring-2 ring-[#FFB547]/60",
+                    ? "-translate-y-1 scale-[1.04] border-[color:rgb(var(--d-ink))] bg-[color:rgb(var(--d-ink))] text-white shadow-[0_5px_0_0_rgb(var(--d-ink-hover)),0_18px_26px_-16px_rgb(var(--d-ink)/0.7)]"
+                    : "border-[color:rgb(var(--d-line))] bg-white shadow-[0_3px_0_0_rgb(var(--d-line))] hover:-translate-y-0.5 hover:bg-[color:rgb(var(--d-soft))]",
+                  i === 0 && !active && "ring-2 ring-[#FFC145] ring-offset-2 ring-offset-white",
                 )}
               >
-                <span className={cn("text-[10px] font-semibold uppercase tracking-wide", active ? "text-white/60" : "text-zinc-400")}>
+                <span className={cn("text-[10px] font-extrabold uppercase tracking-wide", active ? "text-white/85" : T_FAINT)}>
                   {DOW_SHORT[d.dow]}
                 </span>
-                <span className="text-lg font-extrabold leading-none tabular-nums sm:text-2xl">{d.day}</span>
+                <span className={cn(DISPLAY, "text-xl font-extrabold leading-none tabular-nums sm:text-3xl", !active && T_DEEP)}>{d.day}</span>
                 <span className="flex h-1.5 items-center gap-0.5" aria-hidden>
                   {d.sessions.slice(0, 4).map((s, k) => (
-                    <span key={`${s.key}-${k}`} className={cn("h-1.5 w-1.5 rounded-full", active ? "bg-[#FFB547]" : "bg-[color:rgb(var(--d-accent)/0.7)]")} />
+                    <span key={`${s.key}-${k}`} className={cn("h-1.5 w-1.5 rounded-full", active ? "bg-[#FFC145]" : "bg-[color:rgb(var(--d-accent)/0.7)]")} />
                   ))}
                 </span>
-                <span className={cn("text-[10px] font-medium tabular-nums", active ? "text-white/70" : "text-zinc-500")}>
+                <span className={cn("text-[10px] font-bold tabular-nums", active ? "text-white/85" : T_MUTE)}>
                   {d.sessions.length > 0 ? `${d.sessions.length} ${vi ? "ca" : "cls"}` : "—"}
                 </span>
               </button>
@@ -2411,16 +2526,20 @@ export default function Dashboard() {
           })}
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl bg-zinc-50 p-3">
+        <div className={cn("mt-4 flex flex-wrap items-center gap-2 rounded-3xl p-3", BG_SOFT)}>
           {selDay.sessions.length === 0 ? (
-            <span className="px-1 text-xs text-zinc-500">
+            <span className={cn("px-1 text-xs font-semibold", T_MUTE)}>
+              <span aria-hidden>🍃 </span>
               {vi ? `Không có ca học ngày ${shortDate(selDay.date)}` : `No classes on ${shortDate(selDay.date)}`}
             </span>
           ) : (
             selDay.sessions.map((s) => (
-              <span key={s.key} className="inline-flex max-w-full items-center gap-2 rounded-full border border-zinc-200 bg-white py-1 pl-1 pr-3 text-xs shadow-sm">
-                <span className={cn(MONO, "shrink-0 rounded-full bg-[color:rgb(var(--d-ink))] px-2.5 py-1 text-[11px] font-semibold text-white")}>{s.start}</span>
-                <span className="truncate font-medium text-zinc-800">{s.className}</span>
+              <span
+                key={s.key}
+                className={cn("inline-flex max-w-full items-center gap-2 rounded-full border-2 border-white bg-white py-1 pl-1 pr-3.5 text-xs shadow-[0_2px_0_0_rgb(var(--d-line))]")}
+              >
+                <span className={cn(DISPLAY, "shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-bold text-white", BG_INK)}>{s.start}</span>
+                <span className={cn("truncate font-bold", T_DEEP)}>{s.className}</span>
               </span>
             ))
           )}
@@ -2432,32 +2551,28 @@ export default function Dashboard() {
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <div className="flex min-w-0 items-center gap-3.5">
             <div
-              className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl text-[#FFB547] shadow-lg shadow-[color:rgb(var(--d-ink)/0.2)]"
-              style={ICON_TILE_BG}
+              className="grid h-13 w-13 shrink-0 place-items-center rounded-[20px] text-[#FFC145] shadow-[0_4px_0_0_rgb(var(--d-ink-hover))]"
+              style={{ ...ICON_TILE_BG, width: 52, height: 52 }}
             >
-              <UserCheck className="h-5 w-5" />
+              <UserCheck className="h-6 w-6" />
             </div>
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400">{vi ? "Hôm nay" : "Today"}</div>
-              <h2 className="text-lg font-bold leading-tight tracking-tight text-zinc-900">{vi ? "Điểm danh nhanh" : "Quick attendance"}</h2>
+              <div className={cn("text-[11px] font-extrabold uppercase tracking-[0.14em]", T_FAINT)}>{vi ? "Hôm nay" : "Today"}</div>
+              <h2 className={cn(DISPLAY, "text-xl font-extrabold leading-tight tracking-tight", T_DEEP)}>{vi ? "Điểm danh nhanh" : "Quick attendance"}</h2>
             </div>
           </div>
           {todayShiftGroups.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex h-9 items-center gap-1.5 rounded-full bg-zinc-100 px-3.5 text-xs font-medium tabular-nums text-zinc-600">
-                <Clock className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+              <span className={cn("inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-bold tabular-nums", BG_SOFT2, T_MUTE)}>
+                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                 {todayShiftGroups.length} {vi ? "ca học" : "classes"}
               </span>
-              <span className="inline-flex h-9 items-center gap-1.5 rounded-full bg-emerald-50 px-3.5 text-xs font-semibold tabular-nums text-emerald-700 ring-1 ring-emerald-100">
+              <span className="inline-flex h-10 items-center gap-1.5 rounded-full bg-emerald-100 px-4 text-xs font-extrabold tabular-nums text-emerald-700">
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                 {todayPresentTotal}/{todayTotalStudents} {vi ? "có mặt" : "present"}
               </span>
-              <Button
-                onClick={handleSaveAllAttendance}
-                disabled={savingAttendance}
-                className="h-10 shrink-0 gap-2 rounded-xl bg-[color:rgb(var(--d-ink))] px-4 text-sm font-semibold text-white shadow-md shadow-[color:rgb(var(--d-ink)/0.25)] hover:bg-[color:rgb(var(--d-ink-hover))]"
-              >
-                <CheckCircle2 className="h-4 w-4 text-[#FFB547]" />
+              <Button onClick={handleSaveAllAttendance} disabled={savingAttendance} className={BTN_PRIMARY}>
+                <CheckCircle2 className="h-4 w-4 text-[#FFC145]" />
                 {savingAttendance ? (vi ? "Đang lưu..." : "Saving...") : vi ? "Lưu điểm danh" : "Save attendance"}
               </Button>
             </div>
@@ -2466,23 +2581,20 @@ export default function Dashboard() {
 
         {attendanceAll.isLoading && todayShiftGroups.length > 0 ? (
           <div className="grid gap-4" style={SHIFT_GRID}>
-            <Skeleton className="h-52 w-full rounded-3xl" />
-            <Skeleton className="h-52 w-full rounded-3xl" />
-            <Skeleton className="h-52 w-full rounded-3xl" />
+            <Skeleton className="h-52 w-full rounded-[28px]" />
+            <Skeleton className="h-52 w-full rounded-[28px]" />
+            <Skeleton className="h-52 w-full rounded-[28px]" />
           </div>
         ) : todayShiftGroups.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-zinc-300 bg-zinc-50/50 px-4 py-12 text-center">
-            <div className="grid h-14 w-14 place-items-center rounded-full bg-white text-zinc-400 shadow-sm ring-1 ring-zinc-200">
-              <CalendarCheck2 className="h-6 w-6" />
+          <div className={cn("flex flex-col items-center justify-center gap-3 rounded-[28px] border-2 border-dashed px-4 py-12 text-center", B_LINE, BG_SOFT)}>
+            <div className="grid h-16 w-16 place-items-center rounded-full bg-white text-3xl shadow-[0_4px_0_0_rgb(var(--d-line))]">
+              <span aria-hidden className="dash-float">🌸</span>
             </div>
             <div className="space-y-1">
-              <p className="text-sm font-semibold text-zinc-800">{vi ? "Hôm nay không có ca học nào" : "No classes scheduled today"}</p>
-              <p className="text-xs text-zinc-500">{vi ? "Bạn có thể nghỉ ngơi, hoặc xem lại lịch các lớp." : "Enjoy the break, or review your class schedules."}</p>
+              <p className={cn(DISPLAY, "text-base font-bold", T_DEEP)}>{vi ? "Hôm nay không có ca học nào" : "No classes scheduled today"}</p>
+              <p className={cn("text-xs font-semibold", T_MUTE)}>{vi ? "Bạn có thể nghỉ ngơi, hoặc xem lại lịch các lớp." : "Enjoy the break, or review your class schedules."}</p>
             </div>
-            <Link
-              to="/classes"
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]"
-            >
+            <Link to="/classes" className={cn(PILL_BTN, "h-10 px-4")}>
               {vi ? "Xem các lớp" : "View classes"}
               <ChevronRight className="h-3.5 w-3.5" />
             </Link>
@@ -2506,10 +2618,10 @@ export default function Dashboard() {
                 <div
                   key={evKey}
                   className={cn(
-                    "dash-rise flex flex-col overflow-hidden rounded-3xl border bg-white transition-shadow",
+                    "dash-rise flex flex-col overflow-hidden rounded-[28px] border-2 bg-white transition-all duration-300",
                     st === "live"
-                      ? "border-emerald-300 shadow-[0_0_0_4px_rgba(16,185,129,0.10),0_20px_40px_-22px_rgba(16,185,129,0.55)]"
-                      : "border-zinc-200/80 shadow-[0_1px_2px_rgb(var(--d-ink)/0.04),0_16px_34px_-22px_rgb(var(--d-ink)/0.28)] hover:shadow-[0_1px_2px_rgb(var(--d-ink)/0.05),0_22px_40px_-20px_rgb(var(--d-ink)/0.34)]",
+                      ? "border-emerald-300 shadow-[0_5px_0_0_#A7F3D0,0_26px_38px_-24px_rgba(16,185,129,0.6)]"
+                      : "border-[color:rgb(var(--d-line))] shadow-[0_5px_0_0_rgb(var(--d-line)),0_24px_38px_-28px_rgb(var(--d-ink)/0.4)] hover:-translate-y-1 hover:shadow-[0_7px_0_0_rgb(var(--d-line)),0_30px_42px_-26px_rgb(var(--d-ink)/0.5)]",
                   )}
                   style={rise(140 + idx * 45)}
                 >
@@ -2517,8 +2629,8 @@ export default function Dashboard() {
                     <div
                       aria-hidden
                       className={cn(
-                        "h-1 w-full",
-                        st === "live" ? "bg-gradient-to-r from-emerald-400 to-emerald-600" : "bg-gradient-to-r from-[#FFB547] to-[#FF9A6B]",
+                        "h-1.5 w-full",
+                        st === "live" ? "bg-gradient-to-r from-emerald-300 to-emerald-500" : "bg-gradient-to-r from-[#FFC145] to-[#FF9A6B]",
                       )}
                     />
                   )}
@@ -2526,40 +2638,40 @@ export default function Dashboard() {
                   {/* Đầu thẻ: ô giờ lớn · tên lớp + trạng thái · vòng tròn số có mặt */}
                   <div className="flex items-start gap-3.5 p-4">
                     <div
-                      className="grid h-16 w-[4.5rem] shrink-0 place-items-center rounded-2xl text-white shadow-md shadow-[color:rgb(var(--d-ink)/0.2)]"
+                      className="grid h-16 w-[4.5rem] shrink-0 place-items-center rounded-[20px] text-white shadow-[0_4px_0_0_rgba(0,0,0,0.12)]"
                       style={st === "done" ? DONE_TILE_BG : ICON_TILE_BG}
                     >
                       {group.event.start_time ? (
                         <div className="text-center leading-none">
-                          <div className={cn(MONO, "text-base font-bold tabular-nums")}>{String(group.event.start_time).slice(0, 5)}</div>
+                          <div className={cn(DISPLAY, "text-lg font-extrabold tabular-nums")}>{String(group.event.start_time).slice(0, 5)}</div>
                           {group.event.end_time && (
-                            <div className={cn(MONO, "mt-1.5 text-[10px] tabular-nums text-white/65")}>{String(group.event.end_time).slice(0, 5)}</div>
+                            <div className={cn(DISPLAY, "mt-1 text-[11px] font-semibold tabular-nums text-white/80")}>{String(group.event.end_time).slice(0, 5)}</div>
                           )}
                         </div>
                       ) : (
-                        <CalendarCheck2 className="h-5 w-5 text-[#FFB547]" />
+                        <CalendarCheck2 className="h-5 w-5 text-[#FFC145]" />
                       )}
                     </div>
 
                     <div className="min-w-0 flex-1 space-y-2">
                       <Link
                         to={`/classes/${group.event.class_id}`}
-                        className="block break-words text-base font-bold leading-snug text-zinc-900 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]"
+                        className={cn("block break-words text-base font-extrabold leading-snug hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]", DISPLAY, T_DEEP)}
                       >
                         {group.className}
                       </Link>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1", stCfg.pill)}>
+                        <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ring-1", stCfg.pill)}>
                           <span className={cn("h-1.5 w-1.5 rounded-full", stCfg.dot, st === "live" && "animate-pulse motion-reduce:animate-none")} />
                           {vi ? stCfg.vi : stCfg.en}
                         </span>
                         {isNext && (
-                          <span className="rounded-full bg-[#FFB547]/15 px-2 py-0.5 text-[11px] font-semibold text-[#B45309] ring-1 ring-[#FFB547]/40">
+                          <span className="rounded-full bg-[#FFC145]/25 px-2.5 py-0.5 text-[11px] font-extrabold text-[#9A5B00] ring-1 ring-[#FFC145]/60">
                             {vi ? "Tiếp theo" : "Up next"}
                           </span>
                         )}
                         {online.online && (
-                          <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-sky-100">Online</span>
+                          <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-extrabold text-sky-700 ring-1 ring-sky-200">Online</span>
                         )}
                       </div>
                     </div>
@@ -2568,9 +2680,9 @@ export default function Dashboard() {
                   </div>
 
                   {/* Học sinh: chạm để đánh dấu có mặt */}
-                  <div className="flex-1 border-t border-zinc-100 bg-zinc-50/60 p-3.5">
+                  <div className={cn("flex-1 border-t-2 border-dashed p-3.5", B_LINE, BG_SOFT)}>
                     {total === 0 ? (
-                      <span className="text-xs text-zinc-500">{vi ? "Lớp chưa có học sinh" : "No students enrolled"}</span>
+                      <span className={cn("text-xs font-semibold", T_MUTE)}>{vi ? "Lớp chưa có học sinh" : "No students enrolled"}</span>
                     ) : (
                       <div className="flex flex-wrap gap-2">
                         {group.students.map((student: any) => {
@@ -2583,10 +2695,11 @@ export default function Dashboard() {
                               aria-pressed={isPresent}
                               onClick={() => toggleStudentAttendance(evId, student.id)}
                               className={cn(
-                                "inline-flex min-h-10 select-none items-center gap-2 rounded-full border py-0.5 pl-0.5 pr-3.5 text-sm font-medium transition-all active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.4)]",
+                                "inline-flex min-h-10 select-none items-center gap-2 rounded-full border-2 py-0.5 pl-0.5 pr-3.5 text-sm font-bold transition-all duration-200 active:scale-90 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]",
+                                SPRING,
                                 isPresent
-                                  ? "border-transparent"
-                                  : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50",
+                                  ? "dash-pop border-transparent"
+                                  : cn("bg-white hover:-translate-y-0.5 hover:bg-[color:rgb(var(--d-soft))]", B_LINE, T_DEEP),
                               )}
                               style={isPresent ? { ...solid(color), borderColor: color } : undefined}
                             >
@@ -2600,7 +2713,7 @@ export default function Dashboard() {
                               {isPresent ? (
                                 <CheckCircle2 className="h-4 w-4 shrink-0" />
                               ) : (
-                                <span aria-hidden className="h-4 w-4 shrink-0 rounded-full border-2 border-zinc-300" />
+                                <span aria-hidden className="h-4 w-4 shrink-0 rounded-full border-2 border-[color:rgb(var(--d-line))]" />
                               )}
                             </button>
                           );
@@ -2611,14 +2724,10 @@ export default function Dashboard() {
 
                   {/* Chân thẻ: có mặt cả ca · nhật ký học tập · vào lớp online */}
                   {(total > 0 || online.online) && (
-                    <div className="flex flex-wrap items-center gap-2 border-t border-zinc-100 px-3.5 py-3">
+                    <div className={cn("flex flex-wrap items-center gap-2 border-t-2 border-dashed px-3.5 py-3", B_LINE)}>
                       {total > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setShiftAllAttendance(group, !allPresent)}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]"
-                        >
-                          <CheckCheck className="h-3.5 w-3.5 text-zinc-500" />
+                        <button type="button" onClick={() => setShiftAllAttendance(group, !allPresent)} className={PILL_BTN}>
+                          <CheckCheck className={cn("h-3.5 w-3.5", T_MUTE)} />
                           {allPresent ? (vi ? "Bỏ chọn" : "Clear all") : vi ? "Có mặt hết" : "All present"}
                         </button>
                       )}
@@ -2627,15 +2736,15 @@ export default function Dashboard() {
                           type="button"
                           aria-label={vi ? "Mở nhật ký học tập" : "Open learning log"}
                           onClick={() => setLogShiftId(evKey)}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]"
+                          className={PILL_BTN}
                         >
-                          <BookOpen className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />
+                          <BookOpen className={cn("h-3.5 w-3.5", T_MUTE)} aria-hidden="true" />
                           {vi ? "Nhật ký" : "Log"}
                           {logStats.present.length > 0 && (
                             <span
                               className={cn(
                                 "tabular-nums",
-                                logStats.loggedN === logStats.present.length ? "text-emerald-600" : "text-zinc-400",
+                                logStats.loggedN === logStats.present.length ? "text-emerald-600" : T_FAINT,
                               )}
                             >
                               {logStats.loggedN}/{logStats.present.length}
@@ -2643,7 +2752,7 @@ export default function Dashboard() {
                           )}
                           {logStats.hasDraft && (
                             <span
-                              className="h-1.5 w-1.5 rounded-full bg-amber-500"
+                              className="h-2 w-2 rounded-full bg-amber-400"
                               title={vi ? "Chưa lưu" : "Unsaved"}
                               aria-label={vi ? "Chưa lưu" : "Unsaved"}
                             />
@@ -2656,7 +2765,7 @@ export default function Dashboard() {
                             href={online.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-full bg-[#FFB547] px-3.5 text-xs font-semibold text-[color:rgb(var(--d-ink))] shadow-sm shadow-[#FFB547]/40 transition-colors hover:bg-[#ffa726] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.4)]"
+                            className={cn(BTN_SUN, "ml-auto h-9 px-4 text-xs")}
                           >
                             <Video className="h-3.5 w-3.5" />
                             {vi ? "Vào lớp" : "Join class"}
@@ -2665,7 +2774,11 @@ export default function Dashboard() {
                         ) : (
                           <Link
                             to={`/classes/${group.event.class_id}`}
-                            className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-dashed border-zinc-300 bg-white px-3 text-xs font-medium text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-900"
+                            className={cn(
+                              "ml-auto inline-flex h-9 items-center gap-1.5 rounded-full border-2 border-dashed bg-white px-3.5 text-xs font-bold transition-all duration-200 hover:-translate-y-0.5 hover:bg-[color:rgb(var(--d-soft))]",
+                              B_LINE,
+                              T_MUTE,
+                            )}
                           >
                             <Video className="h-3.5 w-3.5" />
                             {vi ? "Thêm link lớp" : "Add class link"}
@@ -2690,34 +2803,35 @@ export default function Dashboard() {
         <DialogContent className={cn(modalShell, "sm:max-w-3xl")}>
           {logGroup && (
             <>
-              <DialogHeader className="shrink-0 space-y-1 border-b border-zinc-100 bg-gradient-to-b from-zinc-50/80 to-white px-6 py-5 text-left">
-                <DialogTitle className="flex items-center gap-2 text-base font-bold text-zinc-900">
-                  <BookOpen className="h-4 w-4 text-[color:rgb(var(--d-accent))]" />
+              <DialogHeader
+                className={cn("shrink-0 space-y-1 border-b-2 border-dashed px-6 py-5 text-left", B_LINE)}
+                style={{ backgroundImage: "linear-gradient(180deg, rgb(var(--d-hero-a)/0.6) 0%, #ffffff 100%)" }}
+              >
+                <DialogTitle className={cn("flex items-center gap-2 text-lg font-extrabold", DISPLAY, T_DEEP)}>
+                  <span className="grid h-8 w-8 place-items-center rounded-xl text-[#FFC145]" style={ICON_TILE_BG}>
+                    <BookOpen className="h-4 w-4" />
+                  </span>
                   {vi ? "Nhật ký học tập" : "Learning log"}
                 </DialogTitle>
-                <p className="text-xs text-zinc-500">
-                  {logGroup.className} · <span className={cn(MONO, "tabular-nums")}>{logGroup.timeLabel}</span>
+                <p className={cn("text-xs font-semibold", T_MUTE)}>
+                  {logGroup.className} · <span className={cn(DISPLAY, "font-bold tabular-nums")}>{logGroup.timeLabel}</span>
                 </p>
               </DialogHeader>
-              <div className="min-h-0 flex-1 overflow-y-auto">{renderShiftLog(logGroup)}</div>
-              <div className="flex shrink-0 items-center justify-between gap-3 border-t border-zinc-100 bg-zinc-50/60 px-6 py-4">
-                <span className="min-w-0 truncate text-xs font-medium text-amber-700">
+              <div className="dash-scroll min-h-0 flex-1 overflow-y-auto">{renderShiftLog(logGroup)}</div>
+              <div className={cn("flex shrink-0 items-center justify-between gap-3 border-t-2 border-dashed px-6 py-4", B_LINE, BG_SOFT)}>
+                <span className="min-w-0 truncate text-xs font-bold text-amber-700">
                   {logStatsOf(logGroup).hasDraft ? (vi ? "Có thay đổi chưa lưu" : "You have unsaved changes") : ""}
                 </span>
                 <div className="flex shrink-0 items-center gap-2">
                   <Button
                     variant="ghost"
                     onClick={() => setLogShiftId(null)}
-                    className="h-10 rounded-xl px-4 text-sm font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                    className={cn("h-11 rounded-full px-5 text-sm font-bold hover:bg-white", T_MUTE)}
                   >
                     {vi ? "Đóng" : "Close"}
                   </Button>
-                  <Button
-                    onClick={handleSaveAllAttendance}
-                    disabled={savingAttendance}
-                    className="h-10 gap-2 rounded-xl bg-[color:rgb(var(--d-ink))] px-4 text-sm font-semibold text-white hover:bg-[color:rgb(var(--d-ink-hover))]"
-                  >
-                    <CheckCircle2 className="h-4 w-4 text-[#FFB547]" />
+                  <Button onClick={handleSaveAllAttendance} disabled={savingAttendance} className={BTN_PRIMARY}>
+                    <CheckCircle2 className="h-4 w-4 text-[#FFC145]" />
                     {savingAttendance ? (vi ? "Đang lưu..." : "Saving...") : vi ? "Lưu điểm danh" : "Save attendance"}
                   </Button>
                 </div>
@@ -2732,30 +2846,30 @@ export default function Dashboard() {
         <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
           <div className="space-y-4 lg:col-span-5">
             <div className="flex items-center gap-3">
-              <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-[#FFB547] shadow-lg shadow-[color:rgb(var(--d-ink)/0.2)]" style={ICON_TILE_BG}>
+              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-[20px] text-[#FFC145] shadow-[0_4px_0_0_rgb(var(--d-ink-hover))]" style={ICON_TILE_BG}>
                 <Calculator className="h-5 w-5" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-base font-bold text-zinc-900">{vi ? "Tính học phí đến ngày" : "Tuition calculator"}</h2>
-                <p className="text-xs leading-relaxed text-zinc-500">
+                <h2 className={cn(DISPLAY, "text-lg font-extrabold leading-tight", T_DEEP)}>{vi ? "Tính học phí đến ngày" : "Tuition calculator"}</h2>
+                <p className={cn("text-xs font-semibold leading-relaxed", T_MUTE)}>
                   {vi
                     ? "Cộng học phí chưa thu của tất cả học sinh, từ hôm nay đến ngày bạn chọn"
                     : "Add up everyone's unpaid tuition, from today until the date you pick"}
                 </p>
               </div>
             </div>
-            <div className="space-y-2.5">
-              <label className={cn(datePill, "w-full justify-between")}>
-                <span className="text-zinc-500">{vi ? "Đến ngày" : "Until"}</span>
+            <div className="space-y-3">
+              <label className={cn(datePill, "h-11 w-full justify-between")}>
+                <span className={T_MUTE}>{vi ? "Đến ngày" : "Until"}</span>
                 <input
                   type="date"
                   min={todayStr}
                   value={calcDate}
                   onChange={(e) => setCalcDate(e.target.value)}
-                  className="bg-transparent font-medium text-zinc-900 focus:outline-none"
+                  className={dateInput}
                 />
               </label>
-              <div className="grid grid-cols-3 gap-1 rounded-2xl bg-zinc-100 p-1">
+              <div className={cn("grid grid-cols-3 gap-1 rounded-full p-1.5", BG_SOFT2)}>
                 {calcPresets.map((p) => (
                   <button
                     key={p.k}
@@ -2763,8 +2877,11 @@ export default function Dashboard() {
                     aria-pressed={calcDate === p.date}
                     onClick={() => setCalcDate(p.date)}
                     className={cn(
-                      "h-9 rounded-xl px-1 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]",
-                      calcDate === p.date ? "bg-[color:rgb(var(--d-ink))] text-white shadow-sm" : "text-zinc-500 hover:text-zinc-900",
+                      "h-9 rounded-full px-1 text-xs font-bold transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)]",
+                      SPRING,
+                      calcDate === p.date
+                        ? "bg-[color:rgb(var(--d-ink))] text-white shadow-[0_3px_0_0_rgb(var(--d-ink-hover))]"
+                        : "text-[color:rgb(var(--d-mute))] hover:bg-white/80 hover:text-[color:rgb(var(--d-deep))]",
                     )}
                   >
                     {vi ? p.vi : p.en}
@@ -2776,29 +2893,42 @@ export default function Dashboard() {
                 role="switch"
                 aria-checked={calcIncludeOwed}
                 onClick={() => setCalcIncludeOwed((v) => !v)}
-                className="flex w-full items-center gap-2.5 rounded-full py-1 text-left text-sm font-medium text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]"
+                className={cn("flex w-full items-center gap-3 rounded-full py-1 text-left text-sm font-bold focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)]", T_DEEP)}
               >
-                <span className={cn("relative h-5 w-9 shrink-0 rounded-full transition-colors", calcIncludeOwed ? "bg-[color:rgb(var(--d-ink))]" : "bg-zinc-300")}>
+                <span
+                  className={cn(
+                    "relative h-6 w-11 shrink-0 rounded-full transition-colors duration-300",
+                    calcIncludeOwed ? "bg-[color:rgb(var(--d-ink))]" : "bg-[color:rgb(var(--d-line))]",
+                  )}
+                >
                   <span
-                    className={cn("absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all", calcIncludeOwed ? "left-[18px]" : "left-0.5")}
+                    className={cn(
+                      "absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-md transition-all duration-300",
+                      SPRING,
+                      calcIncludeOwed ? "left-[22px]" : "left-0.5",
+                    )}
                   />
                 </span>
                 {vi ? "Gồm các buổi đã học nhưng chưa thu" : "Include attended but unpaid"}
               </button>
             </div>
-            <div className="relative flex flex-col gap-5 overflow-hidden rounded-3xl p-5 text-white" style={DEEP_BG}>
-              <div aria-hidden className="dash-aurora-b pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-[#FFB547]/25 blur-3xl" />
-              <div aria-hidden className="dash-aurora-a pointer-events-none absolute -bottom-14 -left-10 h-36 w-36 rounded-full bg-[color:rgb(var(--d-glow-a)/0.3)] blur-3xl" />
-              <Calculator aria-hidden className="pointer-events-none absolute -bottom-8 -right-6 h-32 w-32 -rotate-12 text-white/[0.06]" />
+            <div
+              className="relative flex flex-col gap-5 overflow-hidden rounded-[28px] border-2 border-white/30 p-5 text-white shadow-[0_5px_0_0_rgb(var(--d-ink-hover)),0_26px_40px_-26px_rgb(var(--d-ink)/0.7)]"
+              style={DEEP_BG}
+            >
+              <div aria-hidden className="pointer-events-none absolute inset-0" style={DOT_LIGHT_BG} />
+              <div aria-hidden className="dash-aurora-b pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-[#FFC145]/30 blur-3xl" />
+              <Calculator aria-hidden className="pointer-events-none absolute -bottom-8 -right-6 h-32 w-32 -rotate-12 text-white/10" />
+              <Star aria-hidden className="dash-twinkle pointer-events-none absolute right-5 top-5 h-5 w-5 fill-[#FFC145] text-[#FFC145]" />
               <div className="relative space-y-1.5">
-                <div className="text-sm font-medium text-white/70">
+                <div className="text-sm font-bold text-white/85">
                   {vi ? "Tổng học phí đến" : "Total tuition until"}{" "}
-                  <span className={cn(MONO, "font-semibold text-[#FFB547]")}>{tuitionCalc.valid ? fullDate(calcDate) : "—"}</span>
+                  <span className={cn(DISPLAY, "font-extrabold text-[#FFD36B]")}>{tuitionCalc.valid ? fullDate(calcDate) : "—"}</span>
                 </div>
-                <div className="truncate text-3xl font-extrabold tabular-nums tracking-tight">
+                <div className={cn(DISPLAY, "truncate text-4xl font-extrabold tabular-nums tracking-tight")}>
                   <CountMoney value={calcTotal} />
                 </div>
-                <div className="text-xs text-white/60">
+                <div className="text-xs font-semibold text-white/80">
                   {tuitionCalc.valid
                     ? `${calcRows.length} ${vi ? "học sinh" : "students"}`
                     : vi
@@ -2810,30 +2940,31 @@ export default function Dashboard() {
               {tuitionCalc.valid && (
                 <div className="relative space-y-3">
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="rounded-2xl bg-white/10 px-3 py-2.5 ring-1 ring-white/10 backdrop-blur-sm">
-                      <div className="text-[11px] font-medium text-white/60">{vi ? "Đã học, chưa thu" : "Attended, unpaid"}</div>
+                    <div className="rounded-3xl bg-white/15 px-3.5 py-3 ring-1 ring-white/25 backdrop-blur-sm">
+                      <div className="text-[11px] font-bold text-white/80">{vi ? "Đã học, chưa thu" : "Attended, unpaid"}</div>
                       <div
                         className={cn(
-                          "truncate text-sm font-bold tabular-nums",
-                          calcIncludeOwed ? "text-white" : "text-white/40 line-through",
+                          DISPLAY,
+                          "truncate text-base font-extrabold tabular-nums",
+                          calcIncludeOwed ? "text-white" : "text-white/50 line-through",
                         )}
                       >
                         {formatVND(tuitionCalc.owedTotal)}
                       </div>
-                      <div className="text-[11px] text-white/50">
+                      <div className="text-[11px] font-semibold text-white/75">
                         {tuitionCalc.owedStudents} {vi ? "học sinh" : "students"}
                       </div>
                     </div>
-                    <div className="rounded-2xl bg-white/10 px-3 py-2.5 ring-1 ring-white/10 backdrop-blur-sm">
-                      <div className="text-[11px] font-medium text-white/60">{vi ? "Sắp tới" : "Upcoming"}</div>
-                      <div className="truncate text-sm font-bold tabular-nums text-[#FFB547]">{formatVND(tuitionCalc.upcomingTotal)}</div>
-                      <div className="text-[11px] text-white/50">
+                    <div className="rounded-3xl bg-white/15 px-3.5 py-3 ring-1 ring-white/25 backdrop-blur-sm">
+                      <div className="text-[11px] font-bold text-white/80">{vi ? "Sắp tới" : "Upcoming"}</div>
+                      <div className={cn(DISPLAY, "truncate text-base font-extrabold tabular-nums text-[#FFD36B]")}>{formatVND(tuitionCalc.upcomingTotal)}</div>
+                      <div className="text-[11px] font-semibold text-white/75">
                         {tuitionCalc.upcomingStudents} {vi ? "học sinh" : "students"}
                       </div>
                     </div>
                   </div>
                   {tuitionCalc.deferredFee > 0 && (
-                    <p className="text-[11px] leading-relaxed text-white/60">
+                    <p className="text-[11px] font-semibold leading-relaxed text-white/80">
                       {vi
                         ? `${tuitionCalc.deferredCount} học sinh theo tháng có kỳ thu sau ngày này nên chưa tính (${formatVND(tuitionCalc.deferredFee)}).`
                         : `${tuitionCalc.deferredCount} monthly student${tuitionCalc.deferredCount > 1 ? "s" : ""} are billed after this date and are not counted (${formatVND(tuitionCalc.deferredFee)}).`}
@@ -2845,56 +2976,60 @@ export default function Dashboard() {
           </div>
           <div className="min-w-0 space-y-3 lg:col-span-7">
             <div className="flex items-center justify-between gap-3">
-              <h3 className="text-sm font-semibold text-zinc-900">{vi ? "Chi tiết từng học sinh" : "Per-student breakdown"}</h3>
+              <h3 className={cn(DISPLAY, "text-base font-bold", T_DEEP)}>{vi ? "Chi tiết từng học sinh" : "Per-student breakdown"}</h3>
               {tuitionCalc.valid && calcRows.length > 0 && (
-                <span className="rounded-full bg-zinc-100 px-3 py-1 text-xs font-medium tabular-nums text-zinc-600">
+                <span className={cn("rounded-full px-3.5 py-1.5 text-xs font-extrabold tabular-nums", BG_SOFT2, T_INK)}>
                   {calcRows.length} {vi ? "học sinh" : "students"}
                 </span>
               )}
             </div>
             {!tuitionCalc.valid ? (
-              <div className="flex min-h-[12rem] items-center justify-center rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/50 px-4 text-center text-sm text-zinc-500">
+              <div className={cn("flex min-h-[12rem] items-center justify-center rounded-3xl border-2 border-dashed px-4 text-center text-sm font-semibold", B_LINE, BG_SOFT, T_MUTE)}>
                 {vi ? "Chọn ngày từ hôm nay trở đi để xem học phí từng học sinh." : "Pick a date from today onward to see each student's tuition."}
               </div>
             ) : calcRows.length === 0 ? (
-              <div className="flex min-h-[12rem] items-center justify-center rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/50 px-4 text-center text-sm text-zinc-500">
+              <div className={cn("flex min-h-[12rem] flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed px-4 text-center text-sm font-semibold", B_LINE, BG_SOFT, T_MUTE)}>
+                <span aria-hidden className="text-3xl">🎉</span>
                 {vi ? "Không có khoản học phí nào cần thu đến ngày này." : "No tuition to collect by this date."}
               </div>
             ) : (
-              <div className="grid max-h-[34rem] content-start gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
+              <div className="dash-scroll grid max-h-[34rem] content-start gap-3 overflow-y-auto p-1 pr-1.5 sm:grid-cols-2">
                 {calcRows.map((r) => (
                   <Link
                     key={r.student.id}
                     to={`/students/${r.student.id}`}
-                    className="group flex items-center justify-between gap-2.5 rounded-2xl border border-zinc-200 bg-white p-2.5 transition-all hover:border-zinc-300 hover:bg-zinc-50/70 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink))]"
+                    className={cn(
+                      "group flex items-center justify-between gap-2.5 rounded-3xl border-2 bg-white p-3 shadow-[0_3px_0_0_rgb(var(--d-line))] transition-all duration-300 hover:-translate-y-1 hover:border-[color:rgb(var(--d-bright))] hover:shadow-[0_5px_0_0_rgb(var(--d-line)),0_18px_26px_-18px_rgb(var(--d-ink)/0.45)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)]",
+                      B_LINE,
+                    )}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <div className={cn(avatarBase, "h-10 w-10 rounded-full text-xs")} style={solid(colorOf(r.student.id))}>
+                      <div className={cn(avatarBase, "h-11 w-11 rounded-full text-xs")} style={solid(colorOf(r.student.id))}>
                         {r.student.name ? r.student.name.slice(0, 2).toUpperCase() : "HS"}
                       </div>
                       <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold text-zinc-900">{r.student.name}</div>
+                        <div className={cn("truncate text-sm font-extrabold", T_DEEP)}>{r.student.name}</div>
                         <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px]">
                           {r.bySession ? (
                             <>
                               {calcIncludeOwed && r.owedSessions > 0 && (
-                                <span className="rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-700">
+                                <span className="rounded-full bg-amber-100 px-2 py-0.5 font-bold text-amber-700">
                                   {r.owedSessions} {vi ? "buổi đã học chưa thu" : "attended, unpaid"}
                                 </span>
                               )}
                               {r.upcomingSessions > 0 && (
-                                <span className="rounded-full bg-zinc-100 px-2 py-0.5 font-medium text-zinc-600">
+                                <span className={cn("rounded-full px-2 py-0.5 font-bold", BG_SOFT2, T_MUTE)}>
                                   {r.upcomingSessions} {vi ? "buổi sắp học" : "upcoming"}
                                 </span>
                               )}
                             </>
                           ) : (
                             <>
-                              <span className="rounded-full bg-sky-50 px-2 py-0.5 font-medium text-sky-700">{vi ? "Theo tháng" : "Monthly"}</span>
+                              <span className="rounded-full bg-sky-100 px-2 py-0.5 font-bold text-sky-700">{vi ? "Theo tháng" : "Monthly"}</span>
                               {r.periods
                                 .filter((per) => calcIncludeOwed || !per.overdue)
                                 .map((per) => (
-                                  <span key={per.start} className={cn("tabular-nums", per.overdue ? "text-rose-600" : "text-zinc-500")}>
+                                  <span key={per.start} className={cn("font-semibold tabular-nums", per.overdue ? "text-rose-600" : T_MUTE)}>
                                     {shortDate(per.start)} – {shortDate(per.end)}
                                   </span>
                                 ))}
@@ -2904,8 +3039,8 @@ export default function Dashboard() {
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
-                      <span className="text-sm font-bold tabular-nums text-zinc-900">+{formatVND(r.total)}</span>
-                      <ChevronRight className="h-4 w-4 text-zinc-300 transition-transform group-hover:translate-x-0.5 group-hover:text-zinc-600" />
+                      <span className={cn(DISPLAY, "text-base font-extrabold tabular-nums", T_DEEP)}>+{formatVND(r.total)}</span>
+                      <ChevronRight className={cn("h-4 w-4 transition-transform duration-300 group-hover:translate-x-1", T_FAINT)} />
                     </div>
                   </Link>
                 ))}
@@ -2919,13 +3054,13 @@ export default function Dashboard() {
       <section className="space-y-4">
         <div className={cn(CARD, "dash-rise flex flex-col gap-4 p-4 sm:p-5 xl:flex-row xl:items-center xl:justify-between")} style={rise(60)}>
           <div className="flex items-center gap-3">
-            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-zinc-100 text-zinc-600">
+            <div className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-[20px]", BG_SOFT2, T_INK)}>
               <CalendarRange className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400">{vi ? "Tổng quan" : "Overview"}</div>
-              <h2 className="text-lg font-bold leading-tight tracking-tight text-zinc-900">{periodLabel}</h2>
-              <p className={cn(MONO, "text-xs tabular-nums text-zinc-500")}>
+              <div className={cn("text-[11px] font-extrabold uppercase tracking-[0.14em]", T_FAINT)}>{vi ? "Tổng quan" : "Overview"}</div>
+              <h2 className={cn(DISPLAY, "text-xl font-extrabold leading-tight tracking-tight", T_DEEP)}>{periodLabel}</h2>
+              <p className={cn(DISPLAY, "text-xs font-semibold tabular-nums", T_MUTE)}>
                 {fullDate(fromDate)} – {fullDate(toDate)}
               </p>
             </div>
@@ -2940,15 +3075,15 @@ export default function Dashboard() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <label className={datePill}>
-                <span className="text-zinc-500">{vi ? "Từ" : "From"}</span>
-                <input type="date" value={fromDate} onChange={(e) => onCustomChange("from", e.target.value)} className="bg-transparent font-medium text-zinc-900 focus:outline-none" />
+                <span className={T_MUTE}>{vi ? "Từ" : "From"}</span>
+                <input type="date" value={fromDate} onChange={(e) => onCustomChange("from", e.target.value)} className={dateInput} />
               </label>
               <label className={datePill}>
-                <span className="text-zinc-500">{vi ? "Đến" : "To"}</span>
-                <input type="date" value={toDate} onChange={(e) => onCustomChange("to", e.target.value)} className="bg-transparent font-medium text-zinc-900 focus:outline-none" />
+                <span className={T_MUTE}>{vi ? "Đến" : "To"}</span>
+                <input type="date" value={toDate} onChange={(e) => onCustomChange("to", e.target.value)} className={dateInput} />
               </label>
               {preset === "custom" && (
-                <Button variant="ghost" onClick={() => applyPreset("thisMonth")} className="h-9 rounded-full px-4 text-sm font-medium text-rose-600 hover:bg-rose-50 hover:text-rose-700">
+                <Button variant="ghost" onClick={() => applyPreset("thisMonth")} className="h-10 rounded-full px-4 text-sm font-bold text-rose-600 hover:bg-rose-50 hover:text-rose-700">
                   {vi ? "Đặt lại" : "Reset"}
                 </Button>
               )}
@@ -2957,27 +3092,33 @@ export default function Dashboard() {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-12">
-          {/* A. Thẻ lớn: học phí dự kiến trong kỳ (cố định) + phân bổ theo ngày thu */}
+          {/* A. Thẻ kẹo lớn: học phí dự kiến trong kỳ (cố định) + phân bổ theo ngày thu */}
           <Spot
-            tint="rgba(255,181,71,0.14)"
-            className="dash-rise relative flex min-h-[22rem] flex-col justify-between gap-8 overflow-hidden rounded-[32px] p-6 text-white shadow-[0_26px_54px_-26px_rgb(var(--d-ink)/0.75)] sm:col-span-2 sm:p-7 lg:col-span-5 lg:row-span-2"
-            style={{ ...HERO_BG, ...rise(100) }}
+            tint="rgba(255,255,255,0.18)"
+            className="dash-rise relative flex min-h-[22rem] flex-col justify-between gap-8 overflow-hidden rounded-[36px] border-2 border-white/30 p-6 text-white shadow-[0_6px_0_0_rgb(var(--d-ink-hover)),0_32px_54px_-28px_rgb(var(--d-ink)/0.75)] sm:col-span-2 sm:p-7 lg:col-span-5 lg:row-span-2"
+            style={{ ...DEEP_BG, ...rise(100) }}
           >
-            <div aria-hidden className="dash-aurora-b pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-[#FFB547]/30 blur-[80px]" />
-            <div aria-hidden className="dash-aurora-a pointer-events-none absolute -bottom-24 -left-16 h-60 w-60 rounded-full bg-[color:rgb(var(--d-glow-a)/0.35)] blur-[80px]" />
-            <div aria-hidden className="pointer-events-none absolute inset-0" style={DOT_BG} />
+            <div aria-hidden className="pointer-events-none absolute inset-0" style={DOT_LIGHT_BG} />
+            <div aria-hidden className="dash-aurora-b pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-[#FFC145]/35 blur-[80px]" />
+            <div aria-hidden className="dash-aurora-a pointer-events-none absolute -bottom-24 -left-16 h-60 w-60 rounded-full bg-[color:rgb(var(--d-glow-a)/0.4)] blur-[80px]" />
+            <Star aria-hidden className="dash-float pointer-events-none absolute right-[18%] top-[30%] h-6 w-6 fill-[#FFC145] text-[#FFC145]" />
+            <Heart aria-hidden className="dash-float-slow pointer-events-none absolute bottom-[34%] right-[8%] h-5 w-5 fill-white/70 text-white/70" />
 
             <div className="relative flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[#FFB547]/15 text-[#FFB547] ring-1 ring-[#FFB547]/30">
+                <div className="grid h-12 w-12 shrink-0 place-items-center rounded-[20px] bg-white/20 text-[#FFD36B] ring-2 ring-white/30">
                   <Hourglass className="h-5 w-5" />
                 </div>
-                <span className="text-sm font-medium leading-snug text-white/70">{vi ? "Học phí dự kiến trong kỳ" : "Upcoming in period"}</span>
+                <span className="text-sm font-bold leading-snug text-white/90">{vi ? "Học phí dự kiến trong kỳ" : "Upcoming in period"}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setShowExpectedModal(true)}
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-xs font-semibold text-white ring-1 ring-white/15 transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+                className={cn(
+                  "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-xs font-extrabold shadow-[0_3px_0_0_rgba(0,0,0,0.18)] transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0.5 active:shadow-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/50",
+                  T_INK,
+                  SPRING,
+                )}
               >
                 {vi ? "Chi tiết" : "Details"}
                 <ArrowUpRight className="h-3.5 w-3.5" />
@@ -2985,7 +3126,7 @@ export default function Dashboard() {
             </div>
 
             <div className="relative space-y-4">
-              <div className="break-words text-4xl font-extrabold tabular-nums tracking-tight sm:text-5xl">
+              <div className={cn(DISPLAY, "break-words text-5xl font-extrabold leading-none tabular-nums tracking-tight sm:text-6xl")}>
                 <CountMoney value={expectedTotal} />
               </div>
               <div className="flex items-center gap-3">
@@ -2996,24 +3137,24 @@ export default function Dashboard() {
                         <span
                           key={s.id}
                           title={s.name}
-                          className={cn(avatarBase, "h-8 w-8 rounded-full text-[11px] ring-2 ring-[color:rgb(var(--d-hero-b))]")}
+                          className={cn(avatarBase, "h-9 w-9 rounded-full text-[11px] ring-2 ring-white")}
                           style={solid(colorOf(s.id))}
                         >
                           {s.name ? String(s.name).slice(0, 1).toUpperCase() : "?"}
                         </span>
                       ))}
                       {unpaidStudents.length > 5 && (
-                        <span className="grid h-8 min-w-8 place-items-center rounded-full bg-white/15 px-1.5 text-[11px] font-semibold ring-2 ring-[color:rgb(var(--d-hero-b))]">
+                        <span className="grid h-9 min-w-9 place-items-center rounded-full bg-white/25 px-1.5 text-[11px] font-extrabold ring-2 ring-white">
                           +{unpaidStudents.length - 5}
                         </span>
                       )}
                     </div>
-                    <span className="text-xs font-medium text-white/70">
+                    <span className="text-xs font-bold text-white/90">
                       {unpaidStudentCount} {vi ? "học sinh chưa thu" : "students unpaid"}
                     </span>
                   </>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-300">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-200">
                     <CheckCircle2 className="h-4 w-4" />
                     {vi ? "Đã thu đủ học phí" : "All tuition collected"}
                   </span>
@@ -3024,14 +3165,14 @@ export default function Dashboard() {
             <div className="relative space-y-3">
               {groupsColored.length > 0 && totalUpcomingFee > 0 ? (
                 <>
-                  <div className="flex items-center justify-between gap-3 text-xs font-medium text-white/60">
+                  <div className="flex items-center justify-between gap-3 text-xs font-bold text-white/85">
                     <span className="inline-flex items-center gap-1.5">
                       <BarChart3 className="h-3.5 w-3.5" />
                       {vi ? "Phân bổ học phí kỳ sắp tới theo ngày thu" : "Upcoming tuition by billing day"}
                     </span>
                     <span className="tabular-nums">{formatVND(totalUpcomingFee)}</span>
                   </div>
-                  <div className="flex h-3.5 gap-1">
+                  <div className="flex h-4 gap-1">
                     {groupsColored
                       .filter((g) => g.fee > 0)
                       .map((g) => (
@@ -3044,23 +3185,26 @@ export default function Dashboard() {
                             setBillingFilter(g.key);
                             setShowCollectedModal(true);
                           }}
-                          className="h-full min-w-[8px] rounded-full transition-all hover:scale-y-125 hover:brightness-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                          className={cn(
+                            "h-full min-w-[10px] rounded-full shadow-[inset_0_-3px_0_rgba(0,0,0,0.1)] transition-all duration-200 hover:scale-y-125 hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white",
+                            SPRING,
+                          )}
                           style={{ width: `${(g.fee / totalUpcomingFee) * 100}%`, background: g.color }}
                         />
                       ))}
                   </div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1.5">
                     {groupsColored.map((g) => (
-                      <span key={g.key} className="inline-flex items-center gap-1.5 text-xs text-white/65">
-                        <span className="h-2 w-2 rounded-full" style={{ background: g.color }} />
+                      <span key={g.key} className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/85">
+                        <span className="h-2.5 w-2.5 rounded-full" style={{ background: g.color }} />
                         {groupLabel(g)}
-                        <span className="font-semibold tabular-nums text-white">{formatVND(g.fee)}</span>
+                        <span className="font-extrabold tabular-nums text-white">{formatVND(g.fee)}</span>
                       </span>
                     ))}
                   </div>
                 </>
               ) : (
-                <p className="text-xs leading-relaxed text-white/55">
+                <p className="text-xs font-semibold leading-relaxed text-white/80">
                   {vi
                     ? "Con số này cố định, không đổi theo bộ lọc thời gian."
                     : "This number is fixed and does not change with the date filter."}
@@ -3070,76 +3214,84 @@ export default function Dashboard() {
           </Spot>
 
           {/* B. Học phí kỳ sắp tới */}
-          <Spot tint="rgba(255,181,71,0.12)" className={cn(CARD, "dash-rise overflow-hidden lg:col-span-4")} style={rise(160)}>
+          <Spot
+            tint="rgba(255,193,69,0.16)"
+            className={cn(CARD, "dash-rise overflow-hidden transition-all duration-300 hover:-translate-y-1 lg:col-span-4")}
+            style={rise(160)}
+          >
             <button
               type="button"
               onClick={() => setShowCollectedModal(true)}
-              className={cn("group flex h-full min-h-[11rem] w-full flex-col justify-between gap-5 rounded-[28px] p-5 text-left sm:p-6", focusRing)}
+              className={cn("group flex h-full min-h-[11rem] w-full flex-col justify-between gap-5 rounded-[30px] p-5 text-left sm:p-6", focusRing)}
             >
               <div className="flex items-center gap-3">
-                <div className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-2xl", TONES.tuition.tile)}>
+                <div className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-[20px] transition-transform duration-300 group-hover:rotate-6 group-hover:scale-110", SPRING, TONES.tuition.tile)}>
                   <Wallet className="h-5 w-5" />
                 </div>
-                <span className="text-sm font-medium leading-snug text-zinc-500">{vi ? "Tổng học phí kỳ sắp tới" : "Upcoming period tuition"}</span>
-                <ArrowUpRight className="ml-auto h-4 w-4 shrink-0 text-zinc-300 transition-colors group-hover:text-zinc-900" />
+                <span className={cn("text-sm font-bold leading-snug", T_MUTE)}>{vi ? "Tổng học phí kỳ sắp tới" : "Upcoming period tuition"}</span>
+                <ArrowUpRight className={cn("ml-auto h-4 w-4 shrink-0 transition-colors", T_FAINT, "group-hover:text-[color:rgb(var(--d-ink))]")} />
               </div>
               <div className="space-y-3">
-                <div className="truncate text-3xl font-extrabold tabular-nums tracking-tight text-zinc-900">
-                  {loading ? <Skeleton className="h-9 w-32" /> : <CountMoney value={totalUpcomingFee} />}
+                <div className={cn(DISPLAY, "truncate text-4xl font-extrabold leading-none tabular-nums tracking-tight", T_DEEP)}>
+                  {loading ? <Skeleton className="h-10 w-32 rounded-xl" /> : <CountMoney value={totalUpcomingFee} />}
                 </div>
                 {totalUpcomingFee > 0 ? (
                   <div className="space-y-2">
-                    <div className="flex h-2 gap-1 overflow-hidden rounded-full bg-zinc-100">
+                    <div className={cn("flex h-3 gap-1 overflow-hidden rounded-full p-0.5", BG_SOFT2)}>
                       <div className="h-full rounded-full bg-gradient-to-r from-[color:rgb(var(--d-ink))] to-[color:rgb(var(--d-bright))]" style={{ width: `${100 - overduePct}%` }} />
-                      {totalOverdueFee > 0 && <div className="h-full min-w-[6px] rounded-full bg-rose-500" style={{ width: `${overduePct}%` }} />}
+                      {totalOverdueFee > 0 && <div className="h-full min-w-[6px] rounded-full bg-rose-400" style={{ width: `${overduePct}%` }} />}
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
-                      <span className="inline-flex items-center gap-1.5 text-zinc-500">
-                        <span className="h-2 w-2 rounded-full bg-[color:rgb(var(--d-ink))]" />
+                      <span className={cn("inline-flex items-center gap-1.5 font-semibold", T_MUTE)}>
+                        <span className={cn("h-2.5 w-2.5 rounded-full", BG_INK)} />
                         {vi ? "Kỳ hiện tại" : "Current"}
-                        <b className="font-semibold tabular-nums text-zinc-800">{formatVND(currentOnly)}</b>
+                        <b className={cn("font-extrabold tabular-nums", T_DEEP)}>{formatVND(currentOnly)}</b>
                       </span>
                       {totalOverdueFee > 0 && (
-                        <span className="inline-flex items-center gap-1 font-medium text-rose-600">
+                        <span className="inline-flex items-center gap-1 font-bold text-rose-600">
                           <AlertCircle className="h-3 w-3" />
                           {vi ? "Chưa thu kỳ trước" : "Overdue"}
-                          <b className="font-semibold tabular-nums">{formatVND(totalOverdueFee)}</b>
+                          <b className="font-extrabold tabular-nums">{formatVND(totalOverdueFee)}</b>
                         </span>
                       )}
                     </div>
                   </div>
                 ) : (
-                  <p className="text-xs text-zinc-500">{vi ? "Theo ngày thu của từng học sinh" : "By each student's billing day"}</p>
+                  <p className={cn("text-xs font-semibold", T_MUTE)}>{vi ? "Theo ngày thu của từng học sinh" : "By each student's billing day"}</p>
                 )}
               </div>
             </button>
           </Spot>
 
           {/* C. Lương mặc định */}
-          <Spot tint="rgba(34,211,238,0.12)" className={cn(CARD, "dash-rise overflow-hidden lg:col-span-3")} style={rise(220)}>
+          <Spot
+            tint="rgba(34,211,238,0.14)"
+            className={cn(CARD, "dash-rise overflow-hidden transition-all duration-300 hover:-translate-y-1 lg:col-span-3")}
+            style={rise(220)}
+          >
             <button
               type="button"
               onClick={() => setShowSalaryModal(true)}
-              className={cn("group flex h-full min-h-[11rem] w-full flex-col justify-between gap-5 rounded-[28px] p-5 text-left sm:p-6", focusRing)}
+              className={cn("group flex h-full min-h-[11rem] w-full flex-col justify-between gap-5 rounded-[30px] p-5 text-left sm:p-6", focusRing)}
             >
               <div className="flex items-center gap-3">
-                <div className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-2xl", TONES.avg.tile)}>
+                <div className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-[20px] transition-transform duration-300 group-hover:rotate-6 group-hover:scale-110", SPRING, TONES.avg.tile)}>
                   <TrendingUp className="h-5 w-5" />
                 </div>
-                <span className="text-sm font-medium leading-snug text-zinc-500">{vi ? "Lương mặc định" : "Default salary"}</span>
-                <ArrowUpRight className="ml-auto h-4 w-4 shrink-0 text-zinc-300 transition-colors group-hover:text-zinc-900" />
+                <span className={cn("text-sm font-bold leading-snug", T_MUTE)}>{vi ? "Lương mặc định" : "Default salary"}</span>
+                <ArrowUpRight className={cn("ml-auto h-4 w-4 shrink-0 transition-colors", T_FAINT, "group-hover:text-[color:rgb(var(--d-ink))]")} />
               </div>
               <div className="space-y-3">
-                <div className="truncate text-3xl font-extrabold tabular-nums tracking-tight text-zinc-900">
-                  {loading ? <Skeleton className="h-9 w-32" /> : <CountMoney value={defaultSalary} />}
+                <div className={cn(DISPLAY, "truncate text-4xl font-extrabold leading-none tabular-nums tracking-tight", T_DEEP)}>
+                  {loading ? <Skeleton className="h-10 w-32 rounded-xl" /> : <CountMoney value={defaultSalary} />}
                 </div>
                 <div className="space-y-2">
                   <div className="flex items-center gap-1" aria-hidden>
                     {Array.from({ length: 12 }).map((_, i) => (
-                      <span key={i} className={cn("h-1.5 flex-1 rounded-full", i < Math.min(12, monthsInRange) ? "bg-cyan-500" : "bg-zinc-200")} />
+                      <span key={i} className={cn("h-2 flex-1 rounded-full", i < Math.min(12, monthsInRange) ? "bg-cyan-400" : BG_SOFT2)} />
                     ))}
                   </div>
-                  <p className="text-xs text-zinc-500">
+                  <p className={cn("text-xs font-semibold", T_MUTE)}>
                     {vi ? `Học phí tháng × ${monthsInRange} tháng` : `Monthly fees × ${monthsInRange} month${monthsInRange > 1 ? "s" : ""}`}
                   </p>
                 </div>
@@ -3148,25 +3300,25 @@ export default function Dashboard() {
           </Spot>
 
           {/* D. Biểu đồ lượt có mặt 14 ngày gần nhất */}
-          <Spot tint="rgba(16,185,129,0.10)" className={cn(CARD, "dash-rise overflow-hidden p-5 sm:col-span-2 sm:p-6 lg:col-span-7")} style={rise(280)}>
+          <Spot tint="rgba(16,185,129,0.12)" className={cn(CARD, "dash-rise overflow-hidden p-5 sm:col-span-2 sm:p-6 lg:col-span-7")} style={rise(280)}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-600">
+                <div className="grid h-12 w-12 shrink-0 place-items-center rounded-[20px] bg-emerald-100 text-emerald-600">
                   <Activity className="h-5 w-5" />
                 </div>
                 <div>
-                  <div className="text-sm font-medium text-zinc-500">{vi ? "Lượt có mặt · 14 ngày qua" : "Attendance · last 14 days"}</div>
-                  <div className="text-3xl font-extrabold tabular-nums tracking-tight text-zinc-900">
+                  <div className={cn("text-sm font-bold", T_MUTE)}>{vi ? "Lượt có mặt · 14 ngày qua" : "Attendance · last 14 days"}</div>
+                  <div className={cn(DISPLAY, "text-4xl font-extrabold leading-none tabular-nums tracking-tight", T_DEEP)}>
                     <CountNum value={att14Total} />
                   </div>
                 </div>
               </div>
-              <span className="rounded-full bg-zinc-100 px-3 py-1 text-xs font-medium tabular-nums text-zinc-600">
+              <span className={cn("rounded-full px-3.5 py-1.5 text-xs font-extrabold tabular-nums", BG_SOFT2, T_INK)}>
                 {vi ? `TB ${att14Avg} / ngày có lớp` : `Avg ${att14Avg} / class day`}
               </span>
             </div>
             {attendanceAll.isLoading ? (
-              <Skeleton className="mt-5 h-36 w-full rounded-2xl" />
+              <Skeleton className="mt-5 h-36 w-full rounded-3xl" />
             ) : (
               <div
                 className="mt-5 flex items-end gap-1.5 sm:gap-2.5"
@@ -3174,24 +3326,24 @@ export default function Dashboard() {
                 aria-label={vi ? `${att14Total} lượt có mặt trong 14 ngày qua` : `${att14Total} present records in the last 14 days`}
               >
                 {attendance14.map((d) => {
-                  const h = d.n > 0 ? Math.max(10, Math.round((d.n / att14Max) * 100)) : 5;
+                  const h = d.n > 0 ? Math.max(12, Math.round((d.n / att14Max) * 100)) : 6;
                   return (
                     <div key={d.date} className="flex flex-1 flex-col items-center gap-1.5" title={`${shortDate(d.date)} · ${d.n} ${vi ? "lượt có mặt" : "present"}`}>
-                      <span className={cn("text-[10px] font-semibold tabular-nums", d.n > 0 ? "text-zinc-600" : "text-transparent")}>{d.n || 0}</span>
+                      <span className={cn("text-[10px] font-extrabold tabular-nums", d.n > 0 ? T_MUTE : "text-transparent")}>{d.n || 0}</span>
                       <div className="flex h-24 w-full items-end">
                         <div
                           className={cn(
-                            "w-full rounded-t-lg rounded-b-sm transition-all duration-500 motion-reduce:transition-none",
+                            "w-full rounded-full transition-all duration-500 motion-reduce:transition-none",
                             d.isToday
-                              ? "bg-gradient-to-t from-[#FF9A3D] to-[#FFC56B]"
+                              ? "bg-gradient-to-t from-[#FF9A3D] to-[#FFD36B] shadow-[0_4px_10px_-4px_#FF9A3D]"
                               : d.n > 0
                               ? "bg-gradient-to-t from-[color:rgb(var(--d-ink))] to-[color:rgb(var(--d-bright))]"
-                              : "bg-zinc-100",
+                              : "bg-[color:rgb(var(--d-soft2))]",
                           )}
                           style={{ height: `${h}%` }}
                         />
                       </div>
-                      <span className={cn("text-[10px] tabular-nums", d.isToday ? "font-bold text-[#c77700]" : "text-zinc-400")}>{d.day}</span>
+                      <span className={cn("text-[10px] tabular-nums", d.isToday ? "font-extrabold text-[#c77700]" : cn("font-semibold", T_FAINT))}>{d.day}</span>
                     </div>
                   );
                 })}
@@ -3211,17 +3363,17 @@ export default function Dashboard() {
         <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-4">
           <div
             role="status"
-            className="dash-rise pointer-events-auto relative flex w-full max-w-xl items-center justify-between gap-3 overflow-hidden rounded-full border border-white/15 p-2 pl-5 text-white shadow-2xl shadow-[color:rgb(var(--d-ink)/0.5)] backdrop-blur-xl"
+            className="dash-rise pointer-events-auto relative flex w-full max-w-xl items-center justify-between gap-3 overflow-hidden rounded-full border-2 border-white/60 p-2 pl-5 text-white shadow-[0_5px_0_0_rgb(var(--d-ink-hover)),0_28px_44px_-18px_rgb(var(--d-ink)/0.65)]"
             style={DEEP_BG}
           >
             <div className="flex min-w-0 items-center gap-3">
-              <span className="relative grid h-2.5 w-2.5 shrink-0 place-items-center">
-                <span className="absolute h-2.5 w-2.5 animate-ping rounded-full bg-[#FFB547]/60 motion-reduce:animate-none" />
-                <span className="h-2 w-2 rounded-full bg-[#FFB547]" />
+              <span className="relative grid h-3 w-3 shrink-0 place-items-center">
+                <span className="absolute h-3 w-3 animate-ping rounded-full bg-[#FFC145]/60 motion-reduce:animate-none" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#FFC145]" />
               </span>
               <div className="min-w-0">
-                <div className="truncate text-sm font-semibold">{vi ? "Có thay đổi chưa lưu" : "You have unsaved changes"}</div>
-                <div className="truncate text-xs tabular-nums text-white/60">
+                <div className={cn(DISPLAY, "truncate text-sm font-bold")}>{vi ? "Có thay đổi chưa lưu" : "You have unsaved changes"}</div>
+                <div className="truncate text-xs font-semibold tabular-nums text-white/85">
                   {todayPresentTotal}/{todayTotalStudents} {vi ? "có mặt" : "present"}
                   {unsavedLogs ? (vi ? " · kèm nhật ký học tập" : " · with learning log") : ""}
                 </div>
@@ -3230,7 +3382,7 @@ export default function Dashboard() {
             <Button
               onClick={handleSaveAllAttendance}
               disabled={savingAttendance}
-              className="h-11 shrink-0 gap-2 rounded-full bg-[#FFB547] px-5 text-sm font-semibold text-[color:rgb(var(--d-ink))] hover:bg-[#ffa726]"
+              className={cn(BTN_SUN, "h-11 shrink-0 gap-2 px-5 text-sm hover:bg-[#FFCE63] disabled:opacity-60")}
             >
               <CheckCircle2 className="h-4 w-4" />
               {savingAttendance ? (vi ? "Đang lưu..." : "Saving...") : vi ? "Lưu ngay" : "Save now"}
@@ -3254,7 +3406,7 @@ export default function Dashboard() {
             total={formatVND(totalUpcomingFee)}
           >
             {totalOverdueFee > 0 && (
-              <span className="inline-flex w-fit max-w-full items-center gap-1.5 rounded-full bg-rose-50 px-3 py-1 text-xs font-medium text-rose-600 ring-1 ring-rose-100">
+              <span className="inline-flex w-fit max-w-full items-center gap-1.5 rounded-full bg-rose-50 px-3.5 py-1.5 text-xs font-bold text-rose-600 ring-1 ring-rose-200">
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                 {vi ? `Gồm ${formatVND(totalOverdueFee)} chưa thu từ các kỳ trước` : `Includes ${formatVND(totalOverdueFee)} unpaid from previous periods`}
               </span>
@@ -3263,9 +3415,9 @@ export default function Dashboard() {
 
           {/* BỘ LỌC THEO NGÀY THU HỌC PHÍ */}
           {billingGroups.length > 1 && (
-            <div className="shrink-0 space-y-3 border-b border-zinc-100 bg-zinc-50/60 px-6 py-4">
-              <div className="text-sm font-semibold text-zinc-900">{vi ? "Lọc theo ngày thu học phí" : "Filter by billing day"}</div>
-              <div className="flex max-h-32 flex-wrap gap-2 overflow-y-auto p-0.5">
+            <div className={cn("shrink-0 space-y-3 border-b-2 border-dashed px-6 py-4", B_LINE, BG_SOFT)}>
+              <div className={cn(DISPLAY, "text-sm font-bold", T_DEEP)}>{vi ? "Lọc theo ngày thu học phí" : "Filter by billing day"}</div>
+              <div className="dash-scroll flex max-h-32 flex-wrap gap-2 overflow-y-auto p-1">
                 {[
                   { key: "all", label: vi ? "Tất cả" : "All", count: students.length, fee: totalUpcomingFee },
                   ...billingGroups.map((g) => ({
@@ -3283,19 +3435,20 @@ export default function Dashboard() {
                       aria-pressed={active}
                       onClick={() => setBillingFilter(c.key)}
                       className={cn(
-                        "rounded-2xl border px-3.5 py-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]",
+                        "rounded-3xl border-2 px-4 py-2 text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)]",
+                        SPRING,
                         active
-                          ? "border-[color:rgb(var(--d-ink))] bg-[color:rgb(var(--d-ink))] text-white shadow-md shadow-[color:rgb(var(--d-ink)/0.25)]"
-                          : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50",
+                          ? "-translate-y-0.5 border-[color:rgb(var(--d-ink))] bg-[color:rgb(var(--d-ink))] text-white shadow-[0_4px_0_0_rgb(var(--d-ink-hover))]"
+                          : cn("bg-white shadow-[0_3px_0_0_rgb(var(--d-line))] hover:-translate-y-0.5", B_LINE, T_DEEP),
                       )}
                     >
-                      <div className="whitespace-nowrap text-xs font-semibold">
+                      <div className="whitespace-nowrap text-xs font-extrabold">
                         {c.label}
-                        <span className={cn("font-medium", active ? "text-white/60" : "text-zinc-400")}>
+                        <span className={cn("font-semibold", active ? "text-white/85" : T_MUTE)}>
                           {` · ${c.count} ${vi ? "HS" : "students"}`}
                         </span>
                       </div>
-                      <div className={cn("whitespace-nowrap text-xs font-semibold tabular-nums", active ? "text-[#FFB547]" : "text-zinc-900")}>
+                      <div className={cn(DISPLAY, "whitespace-nowrap text-sm font-bold tabular-nums", active ? "text-[#FFD36B]" : T_DEEP)}>
                         {formatVND(c.fee)}
                       </div>
                     </button>
@@ -3304,9 +3457,9 @@ export default function Dashboard() {
               </div>
 
               {activeGroup && (
-                <div className="flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-white" style={DEEP_BG}>
+                <div className="flex items-center justify-between gap-3 rounded-3xl px-4 py-3.5 text-white shadow-[0_4px_0_0_rgb(var(--d-ink-hover))]" style={DEEP_BG}>
                   <div className="min-w-0 space-y-0.5">
-                    <div className="text-xs font-medium text-white/80">
+                    <div className="text-xs font-bold text-white/90">
                       {activeGroup.dueDate
                         ? vi
                           ? `Tổng nhận được đến ngày ${shortDate(activeGroup.dueDate)}`
@@ -3315,25 +3468,25 @@ export default function Dashboard() {
                         ? "Học sinh chưa đặt ngày thu học phí"
                         : "Students without a billing day"}
                     </div>
-                    <div className="text-xs text-white/60">
+                    <div className="text-xs font-semibold text-white/80">
                       {activeGroup.count} {vi ? "học sinh" : "students"}
                       {` · ${vi ? "kỳ" : "period"} ${shortDate(activeGroup.start)} – ${shortDate(activeGroup.end)}`}
                     </div>
                     {activeGroup.overdueFee > 0 && (
-                      <div className="text-xs font-medium text-rose-300">
+                      <div className="text-xs font-bold text-rose-200">
                         {vi
                           ? `Gồm ${formatVND(activeGroup.overdueFee)} chưa thu từ các kỳ trước`
                           : `Includes ${formatVND(activeGroup.overdueFee)} unpaid from previous periods`}
                       </div>
                     )}
                   </div>
-                  <div className="shrink-0 text-xl font-semibold tabular-nums text-[#FFB547]">+{formatVND(activeGroup.fee)}</div>
+                  <div className={cn(DISPLAY, "shrink-0 text-2xl font-extrabold tabular-nums text-[#FFD36B]")}>+{formatVND(activeGroup.fee)}</div>
                 </div>
               )}
             </div>
           )}
 
-          <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-6 py-5">
+          <div className="dash-scroll min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-5">
             {visibleStudents.length > 0 ? (
               visibleStudents.map((student: any) => {
                 const info = upcomingByStudent.get(String(student.id));
@@ -3345,27 +3498,28 @@ export default function Dashboard() {
                   <div
                     key={student.id}
                     className={cn(
-                      "rounded-2xl border bg-white transition-shadow",
-                      open ? "border-zinc-300 shadow-md" : "border-zinc-200 hover:shadow-sm",
+                      "rounded-3xl border-2 bg-white transition-all duration-300",
+                      B_LINE,
+                      open ? "shadow-[0_5px_0_0_rgb(var(--d-line)),0_20px_30px_-20px_rgb(var(--d-ink)/0.4)]" : "shadow-[0_3px_0_0_rgb(var(--d-line))] hover:-translate-y-0.5",
                     )}
                   >
                     <button
                       type="button"
                       aria-expanded={open}
                       onClick={() => setExpandedStudent(open ? null : String(student.id))}
-                      className="flex w-full items-center justify-between gap-3 rounded-2xl p-3 text-left transition-colors hover:bg-zinc-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink))]"
+                      className="flex w-full items-center justify-between gap-3 rounded-3xl p-3 text-left transition-colors hover:bg-[color:rgb(var(--d-soft))] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)]"
                     >
                       <div className="flex min-w-0 items-center gap-3">
-                        <div className={cn(avatarBase, "h-11 w-11 rounded-full text-sm")} style={solid(colorOf(student.id))}>
+                        <div className={cn(avatarBase, "h-12 w-12 rounded-full text-sm")} style={solid(colorOf(student.id))}>
                           {student.name ? student.name.slice(0, 2).toUpperCase() : "HS"}
                         </div>
                         <div className="min-w-0 space-y-1">
-                          <div className="truncate text-sm font-semibold text-zinc-900">{student.name}</div>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
+                          <div className={cn("truncate text-sm font-extrabold", T_DEEP)}>{student.name}</div>
+                          <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold", T_MUTE)}>
                             <span
                               className={cn(
-                                "rounded-full px-2 py-0.5 text-[11px] font-medium",
-                                bySess ? "bg-violet-50 text-violet-700" : "bg-sky-50 text-sky-700",
+                                "rounded-full px-2.5 py-0.5 text-[11px] font-bold",
+                                bySess ? "bg-violet-100 text-violet-700" : "bg-sky-100 text-sky-700",
                               )}
                             >
                               {bySess ? (vi ? `Theo buổi, ${info?.sessions || 0} buổi` : `Per session, ${info?.sessions || 0} sessions`) : vi ? "Theo tháng" : "Monthly"}
@@ -3377,7 +3531,7 @@ export default function Dashboard() {
                             )}
                           </div>
                           {info && info.overdueFee > 0 && (
-                            <div className="flex items-center gap-1 truncate text-xs font-medium text-rose-600">
+                            <div className="flex items-center gap-1 truncate text-xs font-bold text-rose-600">
                               <AlertCircle className="h-3 w-3 shrink-0" />
                               <span className="truncate">
                                 {vi
@@ -3389,16 +3543,16 @@ export default function Dashboard() {
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
-                        <span className="text-sm font-semibold tabular-nums text-zinc-900">+{formatVND(fee)}</span>
-                        <ChevronDown className={cn("h-4 w-4 text-zinc-400 transition-transform", open && "rotate-180")} />
+                        <span className={cn(DISPLAY, "text-base font-extrabold tabular-nums", T_DEEP)}>+{formatVND(fee)}</span>
+                        <ChevronDown className={cn("h-4 w-4 transition-transform duration-300", T_FAINT, open && "rotate-180")} />
                       </div>
                     </button>
 
                     {open && groups && (
-                      <div className="space-y-4 rounded-b-2xl border-t border-zinc-100 bg-zinc-50/70 p-3">
+                      <div className={cn("space-y-4 rounded-b-3xl border-t-2 border-dashed p-3", B_LINE, BG_SOFT)}>
                         {info && info.overdue.length > 0 && (
-                          <div className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50/60 p-3">
-                            <div className="flex items-center justify-between gap-2 text-sm font-semibold text-rose-700">
+                          <div className="space-y-3 rounded-3xl border-2 border-rose-200 bg-rose-50/70 p-3">
+                            <div className="flex items-center justify-between gap-2 text-sm font-extrabold text-rose-700">
                               <span className="inline-flex items-center gap-1.5">
                                 <AlertCircle className="h-4 w-4" />
                                 {vi ? "Chưa thu từ các kỳ trước" : "Unpaid from previous periods"}
@@ -3407,7 +3561,7 @@ export default function Dashboard() {
                             </div>
                             {info.overdue.map((per) => (
                               <div key={per.start} className="space-y-1.5">
-                                <div className="flex items-center justify-between gap-2 text-xs font-medium text-zinc-700">
+                                <div className={cn("flex items-center justify-between gap-2 text-xs font-bold", T_DEEP)}>
                                   <span>
                                     {shortDate(per.start)} – {shortDate(per.end)} · {per.sessionList.length} {vi ? "buổi" : "sessions"}
                                   </span>
@@ -3418,10 +3572,10 @@ export default function Dashboard() {
                             ))}
                           </div>
                         )}
-                        <p className="text-xs text-zinc-500">
+                        <p className={cn("text-xs font-semibold", T_MUTE)}>
                           {vi ? "Các buổi trong kỳ hiện tại:" : "Sessions in current period:"} {shortDate(info?.start || fromDate)} – {shortDate(info?.end || toDate)}
                           {!info?.hasBillingDay && (
-                            <span className="ml-1 text-zinc-400">
+                            <span className={cn("ml-1", T_FAINT)}>
                               {vi ? "(chưa đặt ngày thu, đang dùng khoảng ngày đang lọc)" : "(no billing day set, using the dashboard date range)"}
                             </span>
                           )}
@@ -3430,13 +3584,13 @@ export default function Dashboard() {
                           const list = groups[g.k];
                           return (
                             <div key={g.k} className="space-y-1.5">
-                              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
-                                <span className={cn("h-2 w-2 rounded-full", g.dot)} />
+                              <div className={cn("flex items-center gap-2 text-sm font-extrabold", T_DEEP)}>
+                                <span className={cn("h-2.5 w-2.5 rounded-full", g.dot)} />
                                 {vi ? g.vi : g.en}
-                                <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium tabular-nums", g.pill)}>{list.length}</span>
+                                <span className={cn("rounded-full px-2 py-0.5 text-xs font-bold tabular-nums", g.pill)}>{list.length}</span>
                               </div>
                               {list.length === 0 ? (
-                                <p className="pl-4 text-xs text-zinc-400">{vi ? "Không có buổi nào" : "No sessions"}</p>
+                                <p className={cn("pl-4 text-xs font-semibold", T_FAINT)}>{vi ? "Không có buổi nào" : "No sessions"}</p>
                               ) : (
                                 <div className="space-y-1.5">{list.map((sess: SessionItem) => renderSessionRow(sess, student))}</div>
                               )}
@@ -3449,7 +3603,7 @@ export default function Dashboard() {
                 );
               })
             ) : (
-              <div className="py-4 text-center text-sm text-zinc-500">{vi ? "Chưa có dữ liệu học sinh" : "No student data yet"}</div>
+              <div className={cn("py-4 text-center text-sm font-semibold", T_MUTE)}>{vi ? "Chưa có dữ liệu học sinh" : "No student data yet"}</div>
             )}
           </div>
         </DialogContent>
@@ -3458,38 +3612,43 @@ export default function Dashboard() {
       {/* ========== POPUP ĐỔI MÀU CHỦ ĐẠO ========== */}
       <Dialog open={showThemeModal} onOpenChange={setShowThemeModal}>
         <DialogContent className={cn(modalShell, "sm:max-w-lg")}>
-          <DialogHeader className="shrink-0 space-y-1.5 border-b border-zinc-100 px-6 py-5 text-left">
-            <DialogTitle className="flex items-center gap-2 text-base font-bold text-zinc-900">
-              <Palette className="h-4 w-4 text-[color:rgb(var(--d-accent))]" />
+          <DialogHeader
+            className={cn("shrink-0 space-y-1.5 border-b-2 border-dashed px-6 py-5 text-left", B_LINE)}
+            style={{ backgroundImage: "linear-gradient(180deg, rgb(var(--d-hero-a)/0.6) 0%, #ffffff 100%)" }}
+          >
+            <DialogTitle className={cn("flex items-center gap-2 text-lg font-extrabold", DISPLAY, T_DEEP)}>
+              <span className="grid h-8 w-8 place-items-center rounded-xl text-[#FFC145]" style={ICON_TILE_BG}>
+                <Palette className="h-4 w-4" />
+              </span>
               {vi ? "Màu chủ đạo" : "Theme color"}
             </DialogTitle>
-            <p className="text-xs leading-relaxed text-zinc-500">
+            <p className={cn("text-xs font-semibold leading-relaxed", T_MUTE)}>
               {vi
                 ? "Chọn một màu, cả trang đổi theo ngay: phần chào, nút, biểu đồ và các quầng sáng."
                 : "Pick one color and the whole page follows: greeting, buttons, charts and glows."}
             </p>
           </DialogHeader>
 
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+          <div className="dash-scroll min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
             {/* Xem trước trực tiếp */}
-            <div className="relative isolate overflow-hidden rounded-2xl p-4 text-white shadow-lg" style={HERO_BG}>
+            <div className={cn("relative isolate overflow-hidden rounded-3xl border-2 border-white p-4 shadow-[0_4px_0_0_rgb(var(--d-line)),0_20px_30px_-20px_rgb(var(--d-ink)/0.5)]", T_DEEP)} style={HERO_BG}>
               <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
                 <div className="absolute -left-10 -top-12 h-32 w-32 rounded-full bg-[color:rgb(var(--d-glow-a)/0.55)] blur-3xl" />
-                <div className="absolute -right-8 -top-6 h-28 w-28 rounded-full bg-[#FFB547]/40 blur-3xl" />
-                <div className="absolute -bottom-14 left-1/3 h-28 w-28 rounded-full bg-[color:rgb(var(--d-glow-c)/0.4)] blur-3xl" />
+                <div className="absolute -right-8 -top-6 h-28 w-28 rounded-full bg-[#FFD98A]/70 blur-3xl" />
+                <div className="absolute -bottom-14 left-1/3 h-28 w-28 rounded-full bg-[color:rgb(var(--d-glow-c)/0.5)] blur-3xl" />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="truncate text-lg font-extrabold leading-tight">
-                    {greeting}, <span className="text-[#FFD27A]">{displayName}</span>
+                  <div className={cn(DISPLAY, "truncate text-xl font-extrabold leading-tight")}>
+                    {greeting}, <span className={T_INK}>{displayName}</span>
                   </div>
-                  <div className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-[#FFB547]/15 px-2.5 py-1 text-[11px] font-semibold text-[#FFD9A0] ring-1 ring-[#FFB547]/40">
-                    <Hourglass className="h-3 w-3" />
+                  <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border-2 border-[#FFE3A6] bg-[#FFF3D1] px-3 py-1 text-[11px] font-extrabold text-[#7A4500]">
+                    <Hourglass className="h-3 w-3 text-[#E08A00]" />
                     {vi ? "Chưa thu · 3 HS" : "Unpaid · 3 students"}
                   </div>
                 </div>
-                <span className="inline-flex h-9 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white shadow-md" style={ICON_TILE_BG}>
-                  <CheckCircle2 className="h-4 w-4 text-[#FFB547]" />
+                <span className="inline-flex h-11 items-center gap-2 rounded-full px-5 text-sm font-extrabold text-white shadow-[0_4px_0_0_rgb(var(--d-ink-hover))]" style={ICON_TILE_BG}>
+                  <CheckCircle2 className="h-4 w-4 text-[#FFC145]" />
                   {vi ? "Lưu điểm danh" : "Save attendance"}
                 </span>
               </div>
@@ -3497,7 +3656,7 @@ export default function Dashboard() {
 
             {/* Màu có sẵn */}
             <div>
-              <div className="mb-2 text-xs font-semibold text-zinc-600">{vi ? "Màu có sẵn" : "Presets"}</div>
+              <div className={cn("mb-2 text-xs font-extrabold", T_MUTE)}>{vi ? "Màu có sẵn" : "Presets"}</div>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                 {BRAND_PRESETS.map((p) => {
                   const active = normalizeHex(p.hex) === brand;
@@ -3508,13 +3667,14 @@ export default function Dashboard() {
                       aria-pressed={active}
                       onClick={() => pickBrand(p.hex)}
                       className={cn(
-                        "flex flex-col items-center gap-1.5 rounded-2xl border p-2.5 text-[11px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.4)]",
+                        "flex flex-col items-center gap-1.5 rounded-3xl border-2 p-2.5 text-[11px] font-bold transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)]",
+                        SPRING,
                         active
-                          ? "border-[color:rgb(var(--d-ink))] bg-zinc-50 text-zinc-900 shadow-sm"
-                          : "border-zinc-200 text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50",
+                          ? cn("-translate-y-0.5 border-[color:rgb(var(--d-ink))] shadow-[0_4px_0_0_rgb(var(--d-line))]", BG_SOFT, T_DEEP)
+                          : cn("bg-white hover:-translate-y-0.5 hover:bg-[color:rgb(var(--d-soft))]", B_LINE, T_MUTE),
                       )}
                     >
-                      <span className="grid h-9 w-9 place-items-center rounded-full text-white shadow-sm" style={{ background: p.hex }}>
+                      <span className="grid h-10 w-10 place-items-center rounded-full text-white shadow-[0_4px_10px_-4px_rgba(0,0,0,0.35),inset_0_-3px_0_rgba(0,0,0,0.12)]" style={{ background: p.hex }}>
                         {active && <CheckCircle2 className="h-4 w-4" />}
                       </span>
                       {vi ? p.vi : p.en}
@@ -3526,10 +3686,10 @@ export default function Dashboard() {
 
             {/* Màu bất kỳ */}
             <div>
-              <div className="mb-2 text-xs font-semibold text-zinc-600">{vi ? "Hoặc chọn màu bất kỳ" : "Or pick any color"}</div>
+              <div className={cn("mb-2 text-xs font-extrabold", T_MUTE)}>{vi ? "Hoặc chọn màu bất kỳ" : "Or pick any color"}</div>
               <div className="flex flex-wrap items-center gap-3">
                 <label
-                  className="relative h-11 w-14 shrink-0 cursor-pointer overflow-hidden rounded-xl border border-zinc-200 shadow-sm focus-within:ring-2 focus-within:ring-[color:rgb(var(--d-ink)/0.4)]"
+                  className={cn("relative h-12 w-16 shrink-0 cursor-pointer overflow-hidden rounded-2xl border-2 shadow-[0_3px_0_0_rgb(var(--d-line))] focus-within:ring-4 focus-within:ring-[color:rgb(var(--d-ink)/0.25)]", B_LINE)}
                   style={{ background: brand }}
                 >
                   <input
@@ -3544,9 +3704,9 @@ export default function Dashboard() {
                   value={brandDraft}
                   maxLength={7}
                   spellCheck={false}
-                  placeholder="#3B1553"
+                  placeholder="#EC4899"
                   aria-label={vi ? "Mã màu" : "Color code"}
-                  className={cn("h-11 w-32 font-mono uppercase", LOG_FIELD)}
+                  className={cn("h-12 w-32 font-mono uppercase", LOG_FIELD)}
                   onChange={(e) => {
                     const v = e.target.value;
                     setBrandDraft(v);
@@ -3558,34 +3718,34 @@ export default function Dashboard() {
                     else setBrandDraft(brand);
                   }}
                 />
-                <span className="min-w-0 flex-1 text-xs leading-relaxed text-zinc-500">
+                <span className={cn("min-w-0 flex-1 text-xs font-semibold leading-relaxed", T_MUTE)}>
                   {vi ? "Bấm ô màu để chọn, hoặc gõ mã dạng #RRGGBB." : "Click the swatch to pick, or type a #RRGGBB code."}
                 </span>
               </div>
               {brandDraft.trim() !== "" && !normalizeHex(brandDraft) && (
-                <p className="mt-1.5 text-xs text-rose-600">{vi ? "Mã màu gồm 6 ký tự, ví dụ #3B1553" : "A color code has 6 characters, e.g. #3B1553"}</p>
+                <p className="mt-1.5 text-xs font-bold text-rose-600">{vi ? "Mã màu gồm 6 ký tự, ví dụ #EC4899" : "A color code has 6 characters, e.g. #EC4899"}</p>
               )}
-              <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
+              <p className={cn("mt-2 text-[11px] font-semibold leading-relaxed", T_FAINT)}>
                 {vi
-                  ? "Màu quá sáng sẽ tự tối bớt để chữ trắng vẫn đọc rõ. Muốn đổi màu mặc định cho mọi người dùng, sửa DEFAULT_BRAND ở đầu file Dashboard.tsx."
-                  : "Very light colors are darkened automatically so white text stays readable. To change the default for everyone, edit DEFAULT_BRAND at the top of Dashboard.tsx."}
+                  ? "Màu quá sáng sẽ tự đậm bớt ở nút và ô nhấn để chữ trắng vẫn đọc rõ. Muốn đổi màu mặc định cho mọi người dùng, sửa DEFAULT_BRAND ở đầu file Dashboard.tsx."
+                  : "Very light colors are deepened automatically on buttons and accents so white text stays readable. To change the default for everyone, edit DEFAULT_BRAND at the top of Dashboard.tsx."}
               </p>
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-zinc-100 bg-zinc-50/60 px-6 py-4">
+          <div className={cn("flex shrink-0 items-center justify-between gap-3 border-t-2 border-dashed px-6 py-4", B_LINE, BG_SOFT)}>
             <button
               type="button"
               onClick={resetBrand}
               disabled={brand === defaultBrand}
-              className="inline-flex h-10 items-center rounded-xl px-3 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)] disabled:pointer-events-none disabled:opacity-40"
+              className={cn(
+                "inline-flex h-11 items-center rounded-full px-4 text-sm font-bold transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)] disabled:pointer-events-none disabled:opacity-40",
+                T_MUTE,
+              )}
             >
               {vi ? "Đặt lại mặc định" : "Reset to default"}
             </button>
-            <Button
-              onClick={() => setShowThemeModal(false)}
-              className="h-10 rounded-xl bg-[color:rgb(var(--d-ink))] px-5 text-sm font-semibold text-white hover:bg-[color:rgb(var(--d-ink-hover))]"
-            >
+            <Button onClick={() => setShowThemeModal(false)} className={BTN_PRIMARY}>
               {vi ? "Xong" : "Done"}
             </Button>
           </div>
@@ -3600,35 +3760,38 @@ export default function Dashboard() {
             title={vi ? "Chi tiết lương mặc định" : "Default salary details"}
             total={formatVND(defaultSalary)}
           >
-            <p className="text-xs leading-relaxed text-zinc-500">
+            <p className={cn("text-xs font-semibold leading-relaxed", T_MUTE)}>
               {`${salaryStudentList.length} ${vi ? "học sinh" : "students"} · `}
               {vi
                 ? `Học phí tháng cố định của các lớp mỗi học sinh đang học × ${monthsInRange} tháng (${periodLabel.toLowerCase()}).`
                 : `Fixed monthly fee of every class each student is enrolled in × ${monthsInRange} month${monthsInRange > 1 ? "s" : ""} (${periodLabel.toLowerCase()}).`}
             </p>
           </ModalHead>
-          <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-6 py-5">
+          <div className="dash-scroll min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-5">
             {salaryStudentList.length > 0 ? (
               salaryStudentList.map(({ student, total, items }: any) => (
                 <Link
                   key={student.id}
                   to={`/students/${student.id}`}
                   onClick={() => setShowSalaryModal(false)}
-                  className="group flex items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white p-3 transition-all hover:border-zinc-300 hover:bg-zinc-50/70 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink))]"
+                  className={cn(
+                    "group flex items-center justify-between gap-3 rounded-3xl border-2 bg-white p-3 shadow-[0_3px_0_0_rgb(var(--d-line))] transition-all duration-300 hover:-translate-y-1 hover:border-[color:rgb(var(--d-bright))] hover:shadow-[0_5px_0_0_rgb(var(--d-line)),0_18px_26px_-18px_rgb(var(--d-ink)/0.45)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)]",
+                    B_LINE,
+                  )}
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className={cn(avatarBase, "h-11 w-11 rounded-full text-sm")} style={solid(colorOf(student.id))}>
+                    <div className={cn(avatarBase, "h-12 w-12 rounded-full text-sm")} style={solid(colorOf(student.id))}>
                       {student.name ? student.name.slice(0, 2).toUpperCase() : "HS"}
                     </div>
                     <div className="min-w-0 space-y-1">
-                      <div className="truncate text-sm font-semibold text-zinc-900">{student.name}</div>
+                      <div className={cn("truncate text-sm font-extrabold", T_DEEP)}>{student.name}</div>
                       {items.length === 0 ? (
-                        <div className="text-xs text-zinc-400">{vi ? "Chưa ghi danh lớp nào" : "Not enrolled in any class"}</div>
+                        <div className={cn("text-xs font-semibold", T_FAINT)}>{vi ? "Chưa ghi danh lớp nào" : "Not enrolled in any class"}</div>
                       ) : (
-                        <div className="flex flex-wrap gap-1.5 text-xs text-zinc-500">
+                        <div className={cn("flex flex-wrap gap-1.5 text-xs font-semibold", T_MUTE)}>
                           {items.map((it: SalaryItem) => (
-                            <span key={it.classId} className="rounded-full bg-zinc-100 px-2 py-0.5">
-                              {it.className}: <span className="font-semibold tabular-nums text-zinc-700">{formatVND(it.fee)}</span>
+                            <span key={it.classId} className={cn("rounded-full px-2.5 py-0.5", BG_SOFT2)}>
+                              {it.className}: <span className={cn("font-extrabold tabular-nums", T_DEEP)}>{formatVND(it.fee)}</span>
                             </span>
                           ))}
                         </div>
@@ -3636,13 +3799,13 @@ export default function Dashboard() {
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
-                    <span className="text-sm font-semibold tabular-nums text-zinc-900">{formatVND(total)}</span>
-                    <ChevronRight className="h-4 w-4 text-zinc-300 transition-transform group-hover:translate-x-0.5 group-hover:text-zinc-600" />
+                    <span className={cn(DISPLAY, "text-base font-extrabold tabular-nums", T_DEEP)}>{formatVND(total)}</span>
+                    <ChevronRight className={cn("h-4 w-4 transition-transform duration-300 group-hover:translate-x-1", T_FAINT)} />
                   </div>
                 </Link>
               ))
             ) : (
-              <div className="py-4 text-center text-sm text-zinc-500">{vi ? "Chưa có dữ liệu học sinh" : "No student data yet"}</div>
+              <div className={cn("py-4 text-center text-sm font-semibold", T_MUTE)}>{vi ? "Chưa có dữ liệu học sinh" : "No student data yet"}</div>
             )}
           </div>
         </DialogContent>
@@ -3662,7 +3825,7 @@ export default function Dashboard() {
             title={vi ? "Chi tiết học phí dự kiến trong kỳ" : "Upcoming in period details"}
             total={formatVND(billsListTotal)}
           >
-            <p className="text-xs leading-relaxed text-zinc-500">
+            <p className={cn("text-xs font-semibold leading-relaxed", T_MUTE)}>
               {`${groupedUpcoming.length} ${vi ? "học sinh" : "students"} · `}
               {vi
                 ? "Học phí tổng hợp, gộp theo từng học sinh. Con số trên thẻ là tổng các hóa đơn chưa thu, cố định và không thay đổi theo bộ lọc thời gian."
@@ -3670,7 +3833,7 @@ export default function Dashboard() {
             </p>
           </ModalHead>
 
-          <div className="shrink-0 border-b border-zinc-100 bg-zinc-50/60 px-6 py-3">
+          <div className={cn("shrink-0 border-b-2 border-dashed px-6 py-3", B_LINE, BG_SOFT)}>
             <div className={SEG}>
               {(["unpaid", "paid", "all"] as const).map((k) => (
                 <button key={k} type="button" aria-pressed={payFilter === k} onClick={() => setPayFilter(k)} className={segBtn(payFilter === k)}>
@@ -3680,36 +3843,48 @@ export default function Dashboard() {
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-6 py-5">
+          <div className="dash-scroll min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-5">
             {groupedUpcoming.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/50 py-10 text-center text-sm text-zinc-500">{t.nothingHere}</div>
+              <div className={cn("rounded-3xl border-2 border-dashed py-10 text-center text-sm font-semibold", B_LINE, BG_SOFT, T_MUTE)}>
+                <div aria-hidden className="mb-1 text-2xl">🍀</div>
+                {t.nothingHere}
+              </div>
             ) : (
               groupedUpcoming.map((item) => (
                 <Link
                   to={`/students/${item.studentId}`}
                   key={item.studentId}
                   onClick={() => setShowExpectedModal(false)}
-                  className="group flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white p-3 transition-all hover:border-zinc-300 hover:bg-zinc-50/70 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink))]"
+                  className={cn(
+                    "group flex flex-wrap items-center justify-between gap-3 rounded-3xl border-2 bg-white p-3 shadow-[0_3px_0_0_rgb(var(--d-line))] transition-all duration-300 hover:-translate-y-1 hover:border-[color:rgb(var(--d-bright))] hover:shadow-[0_5px_0_0_rgb(var(--d-line)),0_18px_26px_-18px_rgb(var(--d-ink)/0.45)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)]",
+                    B_LINE,
+                  )}
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className={cn(avatarBase, "h-11 w-11 rounded-full text-sm")} style={solid(colorOf(item.studentId))}>
+                    <div className={cn(avatarBase, "h-12 w-12 rounded-full text-sm")} style={solid(colorOf(item.studentId))}>
                       {item.studentName ? item.studentName.slice(0, 2).toUpperCase() : "HS"}
                     </div>
                     <div className="min-w-0">
-                      <h4 className="truncate text-sm font-semibold text-zinc-900">{item.studentName}</h4>
-                      <p className="truncate text-xs text-zinc-500">
+                      <h4 className={cn("truncate text-sm font-extrabold", T_DEEP)}>{item.studentName}</h4>
+                      <p className={cn("truncate text-xs font-semibold", T_MUTE)}>
                         {vi
                           ? `Gộp ${item.cycles.length} kỳ (${item.cycles.join(", ")})`
                           : `${item.cycles.length} period${item.cycles.length > 1 ? "s" : ""} combined (${item.cycles.join(", ")})`}
                       </p>
+                      {!item.isPaid && item.totalAmount <= 0 && (
+                        <p className="mt-0.5 flex items-center gap-1 text-[11px] font-bold text-amber-700">
+                          <AlertCircle className="h-3 w-3 shrink-0" />
+                          {vi ? "Học phí đang bằng 0, kiểm tra học phí của lớp" : "Fee is 0, check the class fee"}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div className="ml-auto flex shrink-0 items-center gap-3">
-                    <span className="text-sm font-semibold tabular-nums text-zinc-900">{formatVND(item.totalAmount)}</span>
+                    <span className={cn(DISPLAY, "text-base font-extrabold tabular-nums", T_DEEP)}>{formatVND(item.totalAmount)}</span>
                     <span
                       className={cn(
-                        "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium",
-                        item.isPaid ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"
+                        "inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-extrabold",
+                        item.isPaid ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"
                       )}
                     >
                       {item.isPaid ? <CheckCircle2 className="h-3 w-3" /> : <Hourglass className="h-3 w-3" />}
