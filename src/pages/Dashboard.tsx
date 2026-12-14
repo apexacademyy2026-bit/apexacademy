@@ -21,6 +21,7 @@ import {
   BarChart3,
   Palette,
   UserCheck,
+  ChevronLeft,
   ChevronRight,
   ChevronDown,
   ArrowUpRight,
@@ -448,6 +449,8 @@ const computeTuitionUntil = (o: {
   const presentByStudent = new Map<string, any[]>();
   attendance.forEach((a: any) => {
     if (!a.present) return;
+    // Điểm danh trước cho ngày chưa tới thì chưa tính là buổi đã học
+    if (String(eventById.get(String(a.event_id))?.event_date || "").slice(0, 10) > todayStr) return;
     const k = String(a.student_id);
     const arr = presentByStudent.get(k) || [];
     arr.push(a);
@@ -498,9 +501,9 @@ const computeTuitionUntil = (o: {
       studentClasses.forEach((cls: any) => {
         sessionsOf(cls, todayStr, target).forEach((sess) => {
           const rec = sess.eventId ? attendanceByKey.get(`${sess.eventId}|${s.id}`) : undefined;
-          if (rec?.present) return; // đã tính ở "đã học, chưa thu"
+          if (rec?.present && sess.date <= todayStr) return; // đã tính ở "đã học, chưa thu"
           if (sess.date === todayStr && rec) return; // hôm nay đã điểm danh mà vắng thì không tính tiền
-          if (isSessionCollected(pays, sess, undefined)) return;
+          if (isSessionCollected(pays, sess, rec)) return;
           upcoming += Number(cls.fee_per_session || 0);
           upcomingSessions += 1;
         });
@@ -935,18 +938,30 @@ export default function Dashboard() {
     queryKey: ["attendance", "all", user?.id],
     enabled: !!user?.id,
     queryFn: async () => {
-      const { data, error } = await supabase.from("attendance").select("*").eq("user_id", user.id);
-      if (error) {
+      // Supabase mặc định chỉ trả tối đa 1000 dòng mỗi lần: tải theo trang để ngày cũ không bị thiếu điểm danh
+      const PAGE = 1000;
+      const fetchAll = async (onlyMine: boolean) => {
+        const rows: any[] = [];
+        for (let from = 0; ; from += PAGE) {
+          let q: any = supabase.from("attendance").select("*");
+          if (onlyMine) q = q.eq("user_id", user.id);
+          const { data, error } = await q.order("id").range(from, from + PAGE - 1);
+          if (error) throw error;
+          rows.push(...(data || []));
+          if (!data || data.length < PAGE) return rows;
+        }
+      };
+      try {
+        return await fetchAll(true);
+      } catch {
         // Fallback nếu bảng attendance chưa có cột user_id
-        const { data: fallbackData, error: fbErr } = await supabase.from("attendance").select("*");
-        if (fbErr) throw fbErr;
-        return fallbackData || [];
+        return await fetchAll(false);
       }
-      return data || [];
     },
   });
 
-  const [attendanceMap, setAttendanceMap] = useState<Record<string, Record<string, boolean>>>({});
+  // Chỉ giữ những ô điểm danh đã bấm mà chưa lưu (khoá = id ca → id học sinh); ô không có ở đây thì lấy theo dữ liệu đã lưu
+  const [attendanceEdits, setAttendanceEdits] = useState<Record<string, Record<string, boolean>>>({});
   const [savingAttendance, setSavingAttendance] = useState(false);
   const [showCollectedModal, setShowCollectedModal] = useState(false);
   const [showSalaryModal, setShowSalaryModal] = useState(false);
@@ -995,38 +1010,55 @@ export default function Dashboard() {
   const [calcIncludeOwed, setCalcIncludeOwed] = useState(true);
   const todayStr = useMemo(() => toISO(new Date()), []);
 
-  // Lấy toàn bộ các sự kiện hôm nay
-  const todayEvents = useMemo(() => {
-    const allTodayRealEvents = (events.data || []).filter((e: any) => {
+  // Ngày đang xem: dùng chung cho ô lịch dạy và ô điểm danh nhanh (null = hôm nay)
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
+  const selDate = pickedDate ?? todayStr;
+  const selectDate = (date: string) => setPickedDate(!date || date === todayStr ? null : date);
+  const addDays = (iso: string, days: number) => {
+    const d = new Date(`${iso}T00:00:00`);
+    d.setDate(d.getDate() + days);
+    return toISO(d);
+  };
+
+  const attendanceByKey = useMemo(() => {
+    const m = new Map<string, any>();
+    (attendanceAll.data || []).forEach((a: any) => m.set(`${a.event_id}|${a.student_id}`, a));
+    return m;
+  }, [attendanceAll.data]);
+
+  // Các ca học của một ngày, gom theo Khung giờ & Lớp (xếp theo giờ bắt đầu, ca cả ngày xuống cuối):
+  // buổi thực tế của ngày đó + buổi theo lịch cố định (lớp chưa có buổi thực tế), bỏ buổi đã hủy
+  const buildShiftGroups = (date: string) => {
+    if (!students) return [];
+    const realEvents = (events.data || []).filter((e: any) => {
       if (!e.event_date) return false;
-      const rawDateStr = String(e.event_date).slice(0, 10);
-      const formattedDate = toISO(e.event_date);
-      return rawDateStr === todayStr || formattedDate === todayStr;
+      return String(e.event_date).slice(0, 10) === date || toISO(e.event_date) === date;
     });
-    const todayDow = new Date().getDay();
-    const virtualTodayEvents = (schedules.data || [])
-      .filter((sched: any) => sched.day_of_week === todayDow)
-      .filter((sched: any) => !allTodayRealEvents.some((e: any) => e.class_id === sched.class_id))
+    const dow = new Date(`${date}T00:00:00`).getDay();
+    const virtualEvents = (schedules.data || [])
+      .filter((sched: any) => sched.day_of_week === dow)
+      .filter((sched: any) => !realEvents.some((e: any) => e.class_id === sched.class_id))
+      .filter((sched: any) => {
+        const cls = (classes.data || []).find((c: any) => c.id === sched.class_id);
+        if (!cls) return true;
+        if (cls.start_date && date < String(cls.start_date).slice(0, 10)) return false;
+        return !(cls.end_date && date > String(cls.end_date).slice(0, 10));
+      })
       .map((sched: any) => {
         const cls = (classes.data || []).find((c: any) => c.id === sched.class_id);
         return {
-          id: `virtual-${sched.id}-${todayStr}`,
+          id: `virtual-${sched.id}-${date}`,
           class_id: sched.class_id,
-          event_date: todayStr,
+          event_date: date,
           start_time: sched.start_time,
           end_time: sched.end_time,
           virtual: true,
           title: cls?.name || "Lớp học",
         };
       });
-    const merged: any[] = [...allTodayRealEvents, ...virtualTodayEvents];
-    return merged.filter((e: any) => e.notes !== "__cancelled__");
-  }, [events.data, schedules.data, classes.data, todayStr]);
 
-  // Gom nhóm ca học hôm nay theo Khung giờ & Lớp (xếp theo giờ bắt đầu, ca cả ngày xuống cuối)
-  const todayShiftGroups = useMemo(() => {
-    if (!todayEvents.length || !students) return [];
-    return todayEvents
+    return [...realEvents, ...virtualEvents]
+      .filter((e: any) => e.notes !== "__cancelled__" && e.notes !== "__google_master__")
       .map((ev: any) => {
         const cls = (classes.data || []).find((c: any) => String(c.id) === String(ev.class_id));
         const enrolledStudentIds = new Set(
@@ -1034,7 +1066,10 @@ export default function Dashboard() {
             .filter((e: any) => String(e.class_id) === String(ev.class_id))
             .map((e: any) => String(e.student_id))
         );
-        const shiftStudents = students.filter((s: any) => enrolledStudentIds.has(String(s.id)));
+        // Học sinh đang học lớp + học sinh đã có điểm danh ở ca này (để xem lại ngày cũ không bị mất người đã nghỉ)
+        const shiftStudents = students.filter(
+          (s: any) => enrolledStudentIds.has(String(s.id)) || attendanceByKey.has(`${ev.id}|${s.id}`),
+        );
 
         const timeLabel = ev.start_time
           ? `${ev.start_time.slice(0, 5)}${ev.end_time ? ` - ${ev.end_time.slice(0, 5)}` : ""}`
@@ -1049,55 +1084,33 @@ export default function Dashboard() {
       .sort((a: any, b: any) =>
         String(a.event.start_time || "99:99").localeCompare(String(b.event.start_time || "99:99")),
       );
-  }, [todayEvents, classes.data, students, enrollments.data]);
+  };
 
-  // Đồng bộ state điểm danh ban đầu cho tất cả ca học (Chỉ chạy khi có dữ liệu mới từ Database)
-  useEffect(() => {
-    if (!todayEvents.length || !attendanceAll.data) return;
+  // Ca hôm nay (phần chào ở đầu trang) và ca của ngày đang chọn (ô điểm danh nhanh)
+  const todayShiftGroups = useMemo(
+    () => buildShiftGroups(todayStr),
+    [events.data, schedules.data, classes.data, students, enrollments.data, attendanceByKey, todayStr],
+  );
+  const viewShiftGroups = useMemo(
+    () => buildShiftGroups(selDate),
+    [events.data, schedules.data, classes.data, students, enrollments.data, attendanceByKey, selDate],
+  );
 
-    setAttendanceMap((prevMap) => {
-      const newMap = { ...prevMap };
-
-      todayShiftGroups.forEach((group) => {
-        const evId = String(group.event.id);
-
-        // Nếu ca học này chưa có trong map thì mới khởi tạo từ Database
-        if (!newMap[evId]) {
-          newMap[evId] = {};
-          const currentAtt = attendanceAll.data.filter((a: any) => String(a.event_id) === evId);
-
-          group.students.forEach((s: any) => {
-            const studentIdStr = String(s.id);
-            const found = currentAtt.find((a: any) => String(a.student_id) === studentIdStr);
-            newMap[evId][studentIdStr] = found ? !!found.present : false;
-          });
-        }
-      });
-
-      return newMap;
-    });
-  }, [todayShiftGroups, attendanceAll.data]);
+  // Trạng thái có mặt đang hiển thị: ô vừa bấm nếu có, không thì dữ liệu đã lưu
+  const isMarkedPresent = (eventId: string | number, studentId: string | number): boolean =>
+    attendanceEdits[String(eventId)]?.[String(studentId)] ?? !!attendanceByKey.get(`${eventId}|${studentId}`)?.present;
 
   const toggleStudentAttendance = (eventId: string | number, studentId: string | number) => {
     const eId = String(eventId);
     const sId = String(studentId);
-
-    setAttendanceMap((prev) => {
-      const currentShift = prev[eId] || {};
-      return {
-        ...prev,
-        [eId]: {
-          ...currentShift,
-          [sId]: !currentShift[sId],
-        },
-      };
-    });
+    const next = !isMarkedPresent(eId, sId);
+    setAttendanceEdits((prev) => ({ ...prev, [eId]: { ...prev[eId], [sId]: next } }));
   };
 
   // Đánh dấu có mặt / bỏ chọn cả ca chỉ bằng một chạm
   const setShiftAllAttendance = (group: any, value: boolean) => {
     const eId = String(group.event.id);
-    setAttendanceMap((prev) => {
+    setAttendanceEdits((prev) => {
       const next = { ...(prev[eId] || {}) };
       group.students.forEach((s: any) => {
         next[String(s.id)] = value;
@@ -1106,47 +1119,96 @@ export default function Dashboard() {
     });
   };
 
+  // Ngày của một ca (ca theo lịch cố định có ngày nằm ở cuối id)
+  const dateOfShift = (evId: string): string => {
+    if (evId.startsWith("virtual-")) return evId.slice(-10);
+    const ev = (events.data || []).find((e: any) => String(e.id) === evId);
+    return ev?.event_date ? String(ev.event_date).slice(0, 10) : "";
+  };
+  // Các ngày đang có nội dung nhật ký / điểm danh đã bấm
+  const editedShiftIds = Array.from(
+    new Set([
+      ...Object.keys(attendanceEdits),
+      ...Object.keys(shiftLogDraft),
+      ...Object.keys(studentLogDraft).map((k) => k.slice(0, k.lastIndexOf(":"))),
+    ]),
+  );
+
+  // Lưu ngày đang xem và mọi ngày khác còn thay đổi chưa lưu
   const handleSaveAllAttendance = async () => {
-    if (!user || todayShiftGroups.length === 0) return;
+    if (!user) return;
     setSavingAttendance(true);
     try {
       const allUpdates: any[] = [];
       const logWrites: { eventId: any; studentId: string; fields: Record<string, string | null> }[] = [];
-      for (const group of todayShiftGroups) {
-        let targetEventId = group.event.id;
+      const newIds = new Map<string, string>(); // id ca theo lịch → id buổi vừa tạo
+      const dates = Array.from(new Set([selDate, ...editedShiftIds.map(dateOfShift)])).filter(Boolean);
 
-        if (group.event.virtual) {
-          const { data: newEvent, error: insertError } = await supabase
-            .from("schedule_events")
-            .insert({
+      for (const date of dates) {
+        const isToday = date === todayStr;
+        const isFuture = date > todayStr;
+
+        const plans = buildShiftGroups(date).map((group) => {
+          const evId = String(group.event.id);
+          const edited = attendanceEdits[evId];
+          const shiftDraft = shiftLogDraft[evId];
+          // Hôm nay: lưu tất cả các ca. Ngày khác: chỉ lưu ca đã bấm / đã nhập, để không tự ghi "vắng" cho ca chưa đụng tới
+          const touched =
+            isToday ||
+            !!edited ||
+            !!(shiftDraft?.content || "").trim() ||
+            !!(shiftDraft?.homework || "").trim() ||
+            Object.keys(studentLogDraft).some((k) => k.startsWith(`${evId}:`));
+          const rows = !touched
+            ? []
+            : group.students
+                .map((s: any) => ({ studentId: String(s.id), present: isMarkedPresent(evId, s.id) }))
+                // Ngày chưa tới: chỉ ghi người được đánh dấu có mặt (hoặc bản ghi đã có), ô bỏ trống vẫn là "chưa điểm danh"
+                .filter((r) => !isFuture || r.present || attendanceByKey.has(`${evId}|${r.studentId}`));
+          return { group, evId, shiftDraft, rows };
+        });
+
+        // Lớp nào cần tạo buổi thực tế thì tạo đủ mọi ca của lớp đó trong ngày, nếu không các ca còn lại sẽ biến mất
+        const classesToCreate = new Set(
+          plans.filter((p) => p.group.event.virtual && p.rows.length > 0).map((p) => String(p.group.event.class_id)),
+        );
+
+        for (const { group, evId, shiftDraft, rows } of plans) {
+          let targetEventId = group.event.id;
+
+          if (group.event.virtual) {
+            if (!classesToCreate.has(String(group.event.class_id))) continue;
+            const { data: newEvent, error: insertError } = await supabase
+              .from("schedule_events")
+              .insert({
+                user_id: user.id,
+                class_id: group.event.class_id,
+                event_date: group.event.event_date,
+                start_time: group.event.start_time,
+                end_time: group.event.end_time,
+              })
+              .select()
+              .single();
+            if (insertError) throw insertError;
+            targetEventId = newEvent.id;
+            newIds.set(evId, String(newEvent.id));
+          }
+
+          rows.forEach((r) => {
+            allUpdates.push({
               user_id: user.id,
-              class_id: group.event.class_id,
-              event_date: group.event.event_date,
-              start_time: group.event.start_time,
-              end_time: group.event.end_time,
-            })
-            .select()
-            .single();
-          if (insertError) throw insertError;
-          targetEventId = newEvent.id;
-        }
-        const shiftAttMap = attendanceMap[group.event.id] || {};
-        Object.entries(shiftAttMap).forEach(([studentId, present]) => {
-          allUpdates.push({
-            user_id: user.id,
-            event_id: targetEventId,
-            student_id: studentId,
-            present,
+              event_id: targetEventId,
+              student_id: r.studentId,
+              present: r.present,
+            });
+            // Nhật ký học tập của các học sinh có mặt trong ca này (chỉ những ô đã nhập / đã sửa)
+            if (!r.present) return;
+            const fields = buildLogFields(shiftDraft, studentLogDraft[`${evId}:${r.studentId}`]);
+            if (fields) logWrites.push({ eventId: targetEventId, studentId: r.studentId, fields });
           });
-        });
-        // Nhật ký học tập của các học sinh có mặt trong ca này (chỉ những ô đã nhập / đã sửa)
-        const shiftDraft = shiftLogDraft[String(group.event.id)];
-        group.students.forEach((s: any) => {
-          if (!shiftAttMap[String(s.id)]) return;
-          const fields = buildLogFields(shiftDraft, studentLogDraft[`${group.event.id}:${s.id}`]);
-          if (fields) logWrites.push({ eventId: targetEventId, studentId: String(s.id), fields });
-        });
+        }
       }
+
       if (allUpdates.length > 0) {
         const { error } = await supabase.from("attendance").upsert(allUpdates, { onConflict: "event_id,student_id" });
         if (error) throw error;
@@ -1173,19 +1235,35 @@ export default function Dashboard() {
       ]);
 
       if (logError) {
-        // Điểm danh đã lưu xong; giữ nguyên chữ đang nhập để bấm lưu lại
+        // Điểm danh đã lưu xong; giữ nguyên chữ đang nhập (chuyển sang id buổi mới) để bấm lưu lại
+        const newId = (id: string) => newIds.get(id) ?? id;
+        const newKey = (k: string) => {
+          const i = k.lastIndexOf(":");
+          return `${newId(k.slice(0, i))}${k.slice(i)}`;
+        };
+        const remap = <T,>(obj: Record<string, T>, key: (k: string) => string): Record<string, T> =>
+          Object.fromEntries(Object.entries(obj).map(([k, v]) => [key(k), v]));
+        setAttendanceEdits({});
+        setShiftLogDraft((d) => remap(d, newId));
+        setStudentLogDraft((d) => remap(d, newKey));
+        setLogShiftId((id) => (id ? newId(id) : id));
         toast.error(
           lang === "vi" ? "Đã lưu điểm danh nhưng chưa lưu được nhật ký học tập" : "Attendance saved, but the learning log could not be saved",
           { description: logError },
         );
         return;
       }
+      setAttendanceEdits({});
       setShiftLogDraft({});
       setStudentLogDraft({});
+      if (allUpdates.length === 0) {
+        toast.info(lang === "vi" ? "Chưa có gì để lưu. Chạm tên học sinh để điểm danh." : "Nothing to save yet. Tap a student to mark attendance.");
+        return;
+      }
       toast.success(
         logWrites.length > 0
           ? lang === "vi" ? "Đã lưu điểm danh và nhật ký học tập!" : "Attendance and learning log saved!"
-          : lang === "vi" ? "Đã lưu điểm danh tất cả các ca học!" : "Attendance saved for all shifts!",
+          : lang === "vi" ? "Đã lưu điểm danh!" : "Attendance saved!",
       );
     } catch (err: any) {
       toast.error(err.message || "Lỗi khi lưu điểm danh");
@@ -1242,12 +1320,6 @@ export default function Dashboard() {
   const monthsInRange = useMemo(() => Math.max(1, monthsBetween(fromDate, toDate)), [fromDate, toDate]);
 
   // Tra cứu nhanh điểm danh theo (buổi học, học sinh)
-  const attendanceByKey = useMemo(() => {
-    const m = new Map<string, any>();
-    (attendanceAll.data || []).forEach((a: any) => m.set(`${a.event_id}|${a.student_id}`, a));
-    return m;
-  }, [attendanceAll.data]);
-
   // 🌟 HỌC PHÍ KỲ SẮP TỚI: mỗi học sinh có kỳ riêng theo ngày thu học phí (cột billing_day của bảng students).
   // Ví dụ ngày thu 25: hôm nay 14/10 thì kỳ là 25/09 – 24/10, từ 25/10 chuyển sang 25/10 – 24/11.
   // Học phí lấy từ các LỚP học sinh đang học, tính theo lựa chọn của từng học sinh:
@@ -1559,7 +1631,7 @@ export default function Dashboard() {
     const groups: Record<"attended" | "upcoming", SessionItem[]> = { attended: [], upcoming: [] };
     sessions.forEach((sess) => {
       const rec = sess.eventId ? attendanceByKey.get(`${sess.eventId}|${student.id}`) : undefined;
-      if (rec?.present) groups.attended.push(sess);
+      if (rec?.present && sess.date <= todayStr) groups.attended.push(sess);
       else groups.upcoming.push(sess);
     });
     return groups;
@@ -1613,10 +1685,13 @@ export default function Dashboard() {
   const rawUpcoming: { studentId: string; studentName: string; due: Date; label: string; amount: number; paid: boolean }[] = [];
   const today = new Date();
   const evList = events.data || [];
-  const allPresentAttendance = (attendanceAll.data || []).filter((a: any) => a.present);
   const payList = payments.data || [];
   const classById = new Map<string, any>((classes.data || []).map((c: any) => [String(c.id), c]));
   const eventById = new Map<string, any>(evList.map((e: any) => [String(e.id), e]));
+  // Điểm danh trước cho ngày chưa tới thì chưa đưa vào hóa đơn
+  const allPresentAttendance = (attendanceAll.data || []).filter(
+    (a: any) => a.present && !(String(eventById.get(String(a.event_id))?.event_date || "").slice(0, 10) > todayStr),
+  );
 
   // HỌC PHÍ ĐỒNG BỘ THEO LỚP: nguồn duy nhất là học phí của LỚP mà học sinh đã đăng ký / đã học
   // (cùng nguồn với thẻ "Tổng học phí kỳ sắp tới" và phần "Tính học phí đến ngày").
@@ -1815,8 +1890,7 @@ export default function Dashboard() {
   // Số liệu nhật ký của một ca: dùng cho nút "Nhật ký" trên thẻ ca và cho cửa sổ nhật ký
   const logStatsOf = (group: any) => {
     const evId = String(group.event.id);
-    const shiftMap = attendanceMap[evId] || {};
-    const present = group.students.filter((s: any) => !!shiftMap[String(s.id)]);
+    const present = group.students.filter((s: any) => isMarkedPresent(evId, s.id));
     const loggedN = present.filter((s: any) => existingText(evId, s.id, LOG.content).trim() !== "").length;
     const draft = shiftLogDraft[evId];
     const hasDraft =
@@ -2021,34 +2095,32 @@ export default function Dashboard() {
     );
   };
 
-  // Tiến độ điểm danh hôm nay (cộng tất cả các ca)
-  const todayTotalStudents = todayShiftGroups.reduce((n, g) => n + g.students.length, 0);
-  const todayPresentTotal = todayShiftGroups.reduce(
-    (n, g) => n + g.students.filter((s: any) => !!(attendanceMap[g.event.id] || {})[String(s.id)]).length,
-    0,
-  );
+  // Tiến độ điểm danh (cộng tất cả các ca): hôm nay cho phần chào, ngày đang chọn cho ô điểm danh nhanh
+  const countStudents = (groups: any[]) => groups.reduce((n, g) => n + g.students.length, 0);
+  const countPresent = (groups: any[]) =>
+    groups.reduce((n, g) => n + g.students.filter((s: any) => isMarkedPresent(g.event.id, s.id)).length, 0);
+  const todayTotalStudents = countStudents(todayShiftGroups);
+  const todayPresentTotal = countPresent(todayShiftGroups);
   const todayPct = todayTotalStudents > 0 ? Math.round((todayPresentTotal / todayTotalStudents) * 100) : 0;
+  const viewTotalStudents = countStudents(viewShiftGroups);
+  const viewPresentTotal = countPresent(viewShiftGroups);
+  const isViewToday = selDate === todayStr;
 
-  // Điểm danh đang chọn khác với dữ liệu đã lưu? (ca mới chưa có bản ghi thì chỉ "khác" khi có người được đánh dấu có mặt)
-  const attendanceDirty = useMemo(
-    () =>
-      todayShiftGroups.some((g) => {
-        const shiftMap = attendanceMap[String(g.event.id)];
-        if (!shiftMap) return false;
-        return g.students.some((s: any) => {
-          const sid = String(s.id);
-          const saved = g.event.virtual ? undefined : attendanceByKey.get(`${g.event.id}|${sid}`);
-          return !!shiftMap[sid] !== !!saved?.present;
-        });
-      }),
-    [todayShiftGroups, attendanceMap, attendanceByKey],
-  );
-  const unsavedLogs =
-    Object.values(shiftLogDraft).some((d) => !!(d?.content || "").trim() || !!(d?.homework || "").trim()) ||
-    Object.keys(studentLogDraft).length > 0;
-  const hasPending = todayShiftGroups.length > 0 && (attendanceDirty || unsavedLogs);
+  // Điểm danh đã bấm khác với dữ liệu đã lưu? (ở bất kỳ ngày nào)
+  const changedShiftIds = Object.entries(attendanceEdits)
+    .filter(([evId, m]) => Object.entries(m).some(([sid, v]) => v !== !!attendanceByKey.get(`${evId}|${sid}`)?.present))
+    .map(([evId]) => evId);
+  const logShiftIds = [
+    ...Object.entries(shiftLogDraft)
+      .filter(([, d]) => !!(d?.content || "").trim() || !!(d?.homework || "").trim())
+      .map(([evId]) => evId),
+    ...Object.keys(studentLogDraft).map((k) => k.slice(0, k.lastIndexOf(":"))),
+  ];
+  const unsavedLogs = logShiftIds.length > 0;
+  const pendingDates = Array.from(new Set([...changedShiftIds, ...logShiftIds].map(dateOfShift))).filter(Boolean).sort();
+  const hasPending = pendingDates.length > 0;
   // Ca đang mở cửa sổ nhật ký (nếu ca đó biến mất sau khi lưu thì cửa sổ tự đóng)
-  const logGroup = logShiftId ? todayShiftGroups.find((g) => String(g.event.id) === logShiftId) : undefined;
+  const logGroup = logShiftId ? viewShiftGroups.find((g) => String(g.event.id) === logShiftId) : undefined;
 
   // Ô "Tính học phí đến ngày": danh sách hiển thị (tắt "gồm buổi đã học chưa thu" thì bỏ phần đó khỏi từng dòng và tổng)
   const fullDate = (d: string) => (d && d.length >= 10 ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "");
@@ -2144,7 +2216,10 @@ export default function Dashboard() {
       </span>
     );
   };
-  const scrollToAttendance = () => document.getElementById("diem-danh")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const scrollToAttendance = () => {
+    setPickedDate(null);
+    document.getElementById("diem-danh")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   // Màu chủ đạo: màu đã chọn trên trình duyệt này (nếu có), không thì DEFAULT_BRAND ở đầu file
   const defaultBrand = normalizeHex(DEFAULT_BRAND) ?? "#EC4899";
@@ -2165,15 +2240,15 @@ export default function Dashboard() {
     writeStoredBrand(null);
   };
 
-  // Dải lịch 7 ngày tới: các buổi theo lịch cố định + buổi thêm tay (cùng quy tắc với phần tính học phí), bỏ buổi đã hủy
-  const [weekSel, setWeekSel] = useState<string | null>(null);
+  // Dải lịch 7 ngày: khung tuần (tính từ hôm nay) chứa ngày đang chọn, lùi về trước hay tới sau đều được.
+  // Buổi theo lịch cố định + buổi thêm tay (cùng quy tắc với phần tính học phí), bỏ buổi đã hủy
+  const weekOffset = Math.floor(Math.round((Date.parse(selDate) - Date.parse(todayStr)) / 86400000) / 7);
+  const weekStart = addDays(todayStr, weekOffset * 7);
   const weekDays = useMemo(() => {
     const out: { date: string; dow: number; day: string; sessions: SessionItem[] }[] = [];
-    const base = new Date();
-    base.setHours(0, 0, 0, 0);
     for (let i = 0; i < 7; i++) {
-      const d = new Date(base);
-      d.setDate(base.getDate() + i);
+      const d = new Date(`${weekStart}T00:00:00`);
+      d.setDate(d.getDate() + i);
       const date = toISO(d);
       const sessions: SessionItem[] = [];
       (classes.data || []).forEach((c: any) => sessions.push(...buildClassSessions(c, date, date, schedules.data || [], events.data || [])));
@@ -2181,9 +2256,20 @@ export default function Dashboard() {
       out.push({ date, dow: d.getDay(), day: String(d.getDate()), sessions });
     }
     return out;
-  }, [classes.data, schedules.data, events.data]);
-  const selDay = weekDays.find((d) => d.date === weekSel) || weekDays[0];
+  }, [classes.data, schedules.data, events.data, weekStart]);
+  const selDay = weekDays.find((d) => d.date === selDate) || weekDays[0];
   const weekTotal = weekDays.reduce((n, d) => n + d.sessions.length, 0);
+  const weekTitle =
+    weekOffset === 0
+      ? vi ? "7 ngày tới" : "Next 7 days"
+      : `${shortDate(weekDays[0].date)} – ${shortDate(weekDays[6].date)}`;
+  const selDateLabel = new Date(`${selDate}T00:00:00`).toLocaleDateString(vi ? "vi-VN" : "en-US", {
+    weekday: "long",
+    day: "2-digit",
+    month: "2-digit",
+  });
+  const viewStatusOf = (ev: any): ShiftStatus => (selDate < todayStr ? "done" : selDate > todayStr ? "soon" : shiftStatusOf(ev));
+  const NAV_BTN = cn(PILL_BTN, "h-10 w-10 shrink-0 justify-center px-0");
 
   // Lượt có mặt 14 ngày gần nhất (đã lưu trong bảng điểm danh)
   const attendance14 = useMemo(() => {
@@ -2472,12 +2558,20 @@ export default function Dashboard() {
             </div>
             <div>
               <div className={cn("text-[11px] font-extrabold uppercase tracking-[0.14em]", T_FAINT)}>{vi ? "Lịch dạy" : "Schedule"}</div>
-              <h2 className={cn(DISPLAY, "text-lg font-extrabold leading-tight", T_DEEP)}>{vi ? "7 ngày tới" : "Next 7 days"}</h2>
+              <h2 className={cn(DISPLAY, "text-lg font-extrabold leading-tight", T_DEEP)}>{weekTitle}</h2>
             </div>
           </div>
-          <span className={cn("rounded-full px-3.5 py-1.5 text-xs font-extrabold tabular-nums", BG_SOFT2, T_INK)}>
-            {weekTotal} {vi ? "ca học" : "classes"}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className={cn("rounded-full px-3.5 py-1.5 text-xs font-extrabold tabular-nums", BG_SOFT2, T_INK)}>
+              {weekTotal} {vi ? "ca học" : "classes"}
+            </span>
+            <button type="button" aria-label={vi ? "Tuần trước" : "Previous week"} onClick={() => selectDate(addDays(selDate, -7))} className={NAV_BTN}>
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button type="button" aria-label={vi ? "Tuần sau" : "Next week"} onClick={() => selectDate(addDays(selDate, 7))} className={NAV_BTN}>
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-7 gap-1.5 sm:gap-3">
@@ -2488,14 +2582,14 @@ export default function Dashboard() {
                 key={d.date}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setWeekSel(d.date)}
+                onClick={() => selectDate(d.date)}
                 className={cn(
                   "flex flex-col items-center gap-1.5 rounded-[22px] border-2 px-1 py-2.5 transition-all duration-300 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)] sm:py-3.5",
                   SPRING,
                   active
                     ? "-translate-y-1 scale-[1.04] border-[color:rgb(var(--d-ink))] bg-[color:rgb(var(--d-ink))] text-white shadow-[0_5px_0_0_rgb(var(--d-ink-hover)),0_18px_26px_-16px_rgb(var(--d-ink)/0.7)]"
                     : "border-[color:rgb(var(--d-line))] bg-white shadow-[0_3px_0_0_rgb(var(--d-line))] hover:-translate-y-0.5 hover:bg-[color:rgb(var(--d-soft))]",
-                  i === 0 && !active && "ring-2 ring-[#FFC145] ring-offset-2 ring-offset-white",
+                  d.date === todayStr && !active && "ring-2 ring-[#FFC145] ring-offset-2 ring-offset-white",
                 )}
               >
                 <span className={cn("text-[10px] font-extrabold uppercase tracking-wide", active ? "text-white/85" : T_FAINT)}>
@@ -2535,7 +2629,7 @@ export default function Dashboard() {
         </div>
       </section>
 
-      {/* ========== 3. HÔM NAY: ĐIỂM DANH NHANH (lưới thẻ lớn, mỗi ca một thẻ) ========== */}
+      {/* ========== 3. ĐIỂM DANH NHANH theo ngày đang chọn (lưới thẻ lớn, mỗi ca một thẻ) ========== */}
       <section id="diem-danh" className={cn(CARD, "dash-rise scroll-mt-4 space-y-5 p-5 sm:p-6")} style={rise(120)}>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <div className="flex min-w-0 items-center gap-3.5">
@@ -2546,41 +2640,63 @@ export default function Dashboard() {
               <UserCheck className="h-6 w-6" />
             </div>
             <div className="min-w-0">
-              <div className={cn("text-[11px] font-extrabold uppercase tracking-[0.14em]", T_FAINT)}>{vi ? "Hôm nay" : "Today"}</div>
+              <div className={cn("text-[11px] font-extrabold uppercase tracking-[0.14em]", T_FAINT)}><span className="first-letter:uppercase">{isViewToday ? (vi ? "Hôm nay" : "Today") : selDateLabel}</span></div>
               <h2 className={cn(DISPLAY, "text-xl font-extrabold leading-tight tracking-tight", T_DEEP)}>{vi ? "Điểm danh nhanh" : "Quick attendance"}</h2>
             </div>
           </div>
-          {todayShiftGroups.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <button type="button" aria-label={vi ? "Ngày trước" : "Previous day"} onClick={() => selectDate(addDays(selDate, -1))} className={NAV_BTN}>
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <Input
+                type="date"
+                aria-label={vi ? "Chọn ngày điểm danh" : "Attendance date"}
+                value={selDate}
+                onChange={(e) => selectDate(e.target.value)}
+                className={cn("h-10 w-[10.5rem] rounded-full border-2 bg-white px-3 text-xs font-bold", B_LINE, T_DEEP)}
+              />
+              <button type="button" aria-label={vi ? "Ngày sau" : "Next day"} onClick={() => selectDate(addDays(selDate, 1))} className={NAV_BTN}>
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+              {!isViewToday && (
+                <button type="button" onClick={() => setPickedDate(null)} className={cn(PILL_BTN, "h-10 px-4")}>
+                  {vi ? "Hôm nay" : "Today"}
+                </button>
+              )}
+            </div>
+          {viewShiftGroups.length > 0 && (
+            <>
               <span className={cn("inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-bold tabular-nums", BG_SOFT2, T_MUTE)}>
                 <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                {todayShiftGroups.length} {vi ? "ca học" : "classes"}
+                {viewShiftGroups.length} {vi ? "ca học" : "classes"}
               </span>
               <span className="inline-flex h-10 items-center gap-1.5 rounded-full bg-emerald-100 px-4 text-xs font-extrabold tabular-nums text-emerald-700">
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                {todayPresentTotal}/{todayTotalStudents} {vi ? "có mặt" : "present"}
+                {viewPresentTotal}/{viewTotalStudents} {vi ? "có mặt" : "present"}
               </span>
               <Button onClick={handleSaveAllAttendance} disabled={savingAttendance} className={BTN_PRIMARY}>
                 <CheckCircle2 className="h-4 w-4 text-[#FFC145]" />
                 {savingAttendance ? (vi ? "Đang lưu..." : "Saving...") : vi ? "Lưu điểm danh" : "Save attendance"}
               </Button>
-            </div>
+            </>
           )}
+          </div>
         </div>
 
-        {attendanceAll.isLoading && todayShiftGroups.length > 0 ? (
+        {attendanceAll.isLoading && viewShiftGroups.length > 0 ? (
           <div className="grid gap-4" style={SHIFT_GRID}>
             <Skeleton className="h-52 w-full rounded-[28px]" />
             <Skeleton className="h-52 w-full rounded-[28px]" />
             <Skeleton className="h-52 w-full rounded-[28px]" />
           </div>
-        ) : todayShiftGroups.length === 0 ? (
+        ) : viewShiftGroups.length === 0 ? (
           <div className={cn("flex flex-col items-center justify-center gap-3 rounded-[28px] border-2 border-dashed px-4 py-12 text-center", B_LINE, BG_SOFT)}>
             <div className="grid h-16 w-16 place-items-center rounded-full bg-white text-3xl shadow-[0_4px_0_0_rgb(var(--d-line))]">
               <span aria-hidden className="dash-float">🌸</span>
             </div>
             <div className="space-y-1">
-              <p className={cn(DISPLAY, "text-base font-bold", T_DEEP)}>{vi ? "Hôm nay không có ca học nào" : "No classes scheduled today"}</p>
+              <p className={cn(DISPLAY, "text-base font-bold", T_DEEP)}>{vi ? "Ngày này không có ca học nào" : "No classes on this day"}</p>
               <p className={cn("text-xs font-semibold", T_MUTE)}>{vi ? "Bạn có thể nghỉ ngơi, hoặc xem lại lịch các lớp." : "Enjoy the break, or review your class schedules."}</p>
             </div>
             <Link to="/classes" className={cn(PILL_BTN, "h-10 px-4")}>
@@ -2590,19 +2706,20 @@ export default function Dashboard() {
           </div>
         ) : (
           <div className="grid gap-4" style={SHIFT_GRID}>
-            {todayShiftGroups.map((group, idx) => {
+            {viewShiftGroups.map((group, idx) => {
               const evId = group.event.id;
               const evKey = String(evId);
-              const shiftMap = attendanceMap[evId] || {};
-              const total = group.students.length;
-              const presentCount = group.students.filter((s: any) => !!shiftMap[String(s.id)]).length;
+                      const total = group.students.length;
+              const presentCount = group.students.filter((s: any) => isMarkedPresent(evId, s.id)).length;
               const allPresent = total > 0 && presentCount === total;
               const online = onlineOf(group);
-              const st = shiftStatusOf(group.event);
+              const st = viewStatusOf(group.event);
+              // Xem lại ngày cũ: ca chưa có bản ghi điểm danh nào
+              const notMarked = selDate < todayStr && total > 0 && !group.students.some((s: any) => attendanceByKey.has(`${evId}|${s.id}`));
               const stCfg = SHIFT_STATUS[st];
               const logStats = logStatsOf(group);
               // Ca sắp tới gần nhất hôm nay (khi chưa có ca nào đang diễn ra) được đánh dấu "Tiếp theo"
-              const isNext = !!nextUp && nextUp.status === "soon" && nextUp.group === group;
+              const isNext = isViewToday && !!nextUp && nextUp.status === "soon" && String(nextUp.group.event.id) === evKey;
               return (
                 <div
                   key={evKey}
@@ -2654,6 +2771,11 @@ export default function Dashboard() {
                           <span className={cn("h-1.5 w-1.5 rounded-full", stCfg.dot, st === "live" && "animate-pulse motion-reduce:animate-none")} />
                           {vi ? stCfg.vi : stCfg.en}
                         </span>
+                        {notMarked && (
+                          <span className="whitespace-nowrap rounded-full bg-rose-50 px-2.5 py-0.5 text-[11px] font-extrabold text-rose-600 ring-1 ring-rose-200">
+                            {vi ? "Chưa điểm danh" : "Not marked"}
+                          </span>
+                        )}
                         {isNext && (
                           <span className="rounded-full bg-[#FFC145]/25 px-2.5 py-0.5 text-[11px] font-extrabold text-[#9A5B00] ring-1 ring-[#FFC145]/60">
                             {vi ? "Tiếp theo" : "Up next"}
@@ -2675,7 +2797,7 @@ export default function Dashboard() {
                     ) : (
                       <div className="flex flex-wrap gap-2">
                         {group.students.map((student: any) => {
-                          const isPresent = !!shiftMap[String(student.id)];
+                          const isPresent = isMarkedPresent(evId, student.id);
                           const color = colorOf(student.id);
                           return (
                             <button
@@ -3363,7 +3485,7 @@ export default function Dashboard() {
               <div className="min-w-0">
                 <div className={cn(DISPLAY, "truncate text-sm font-bold")}>{vi ? "Có thay đổi chưa lưu" : "You have unsaved changes"}</div>
                 <div className="truncate text-xs font-semibold tabular-nums text-white/85">
-                  {todayPresentTotal}/{todayTotalStudents} {vi ? "có mặt" : "present"}
+                  {vi ? "Ngày " : ""}{pendingDates.map(shortDate).join(", ")}
                   {unsavedLogs ? (vi ? " · kèm nhật ký học tập" : " · with learning log") : ""}
                 </div>
               </div>
