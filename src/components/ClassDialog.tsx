@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Plus, Trash2, BookOpen, Palette, Clock, Wallet, Video, MapPin, Link2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -42,15 +42,57 @@ const calcMonthly = (perSession: string, perWeek: string) => {
 
 const fmt = (n: number) => n.toLocaleString("vi-VN");
 
-/* Design tokens: lấy y hệt trang Classes (navy #0B1B3A · nền trắng · viền zinc mảnh · màu lớp nổi bật) */
+/* Giao diện cùng phong cách với Dashboard và trang Lớp học: nền tím nhạt, khối trắng bo tròn,
+   ô nhập phẳng, tiêu đề đổ màu chủ đạo. Màu riêng của lớp hiện ở ô icon trên tiêu đề. */
 const FONT = "font-['Be_Vietnam_Pro',sans-serif]";
-const FIELD =
-  "h-10 rounded-xl border-zinc-200 bg-white text-sm shadow-none placeholder:text-zinc-400 focus-visible:border-[#0B1B3A] focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/10";
-const AREA =
-  "min-h-[90px] rounded-xl border-zinc-200 bg-white text-sm shadow-none placeholder:text-zinc-400 focus-visible:border-[#0B1B3A] focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/10";
-const PRIMARY = "h-10 shrink-0 gap-2 rounded-xl bg-[#0B1B3A] px-5 text-sm font-semibold text-white shadow-none hover:bg-[#13285a]";
-const LABEL = "mb-1.5 block text-sm font-medium text-zinc-700";
-const EMPTY = "rounded-xl border border-dashed border-zinc-300 bg-zinc-50 py-5 text-center text-sm text-zinc-500";
+const DISPLAY = "font-['Bricolage_Grotesque',sans-serif]";
+const INK_BG = "bg-[color:rgb(var(--d-ink))]";
+const RING = "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)]";
+const FIELD_BASE =
+  "rounded-xl border-0 bg-[#F4F5FC] text-sm font-medium shadow-none placeholder:font-normal placeholder:text-slate-400 focus:ring-4 focus:ring-[color:rgb(var(--d-ink)/0.18)] focus:ring-offset-0 focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.18)] focus-visible:ring-offset-0";
+const FIELD = `h-11 ${FIELD_BASE}`;
+const AREA = `min-h-[90px] ${FIELD_BASE}`;
+const CARD = "space-y-4 rounded-[22px] bg-white p-4 sm:p-5";
+const LABEL = "mb-1.5 block text-xs font-bold text-slate-600";
+const EMPTY = "rounded-2xl bg-[#F4F5FC] px-4 py-5 text-center text-sm text-slate-500";
+
+// Hai giá trị này phải trùng với trang Dashboard (sửa DEFAULT_BRAND ở đó thì sửa cả ở đây)
+const DEFAULT_BRAND = "#5B4BDB";
+const BRAND_STORAGE_KEY = "dashboard-brand-color";
+
+// Đọc màu chủ đạo đã chọn ở Dashboard rồi tạo các biến màu (cùng công thức với Dashboard).
+// Popup được vẽ ở ngoài trang nên phải tự đặt biến màu cho mình.
+const readBrandVars = (): CSSProperties => {
+  let hex = DEFAULT_BRAND;
+  try {
+    const v = JSON.parse(window.localStorage.getItem(BRAND_STORAGE_KEY) || "null");
+    if (v && v.d === DEFAULT_BRAND && /^#[0-9a-f]{6}$/i.test(v.c)) hex = v.c;
+  } catch {
+    /* trình duyệt chặn lưu trữ: dùng màu mặc định */
+  }
+  const [h, s0, l0] = hexToHsl(hex);
+  const neutral = s0 < 8;
+  const sat = neutral ? s0 : Math.min(90, Math.max(58, s0));
+  const rgb = (s: number, l: number) => {
+    const n = parseInt(hslToHex(h, s, l).slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  // Đậm bớt màu nếu quá sáng để chữ trắng luôn đọc rõ (độ tương phản tối thiểu 4.8)
+  const contrast = (c: number[]) => {
+    const [r, g, b] = c.map((x) => {
+      const v = x / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+  };
+  let ink = Math.min(48, Math.max(28, l0));
+  while (ink > 14 && contrast(rgb(sat, ink)) < 4.8) ink -= 1;
+  return {
+    "--d-ink": rgb(sat, ink).join(" "),
+    "--d-ink-hover": rgb(sat, Math.max(12, ink - 7)).join(" "),
+    "--d-tint": rgb(neutral ? s0 : 62, 96).join(" "),
+  } as CSSProperties;
+};
 
 // Chọn chữ navy hay trắng để luôn đọc rõ trên màu nền do người dùng chọn
 const inkOn = (c: string) => {
@@ -58,16 +100,10 @@ const inkOn = (c: string) => {
   if (!m) return "#ffffff";
   const n = parseInt(m[1], 16);
   const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-  return lum > 170 ? "#0B1B3A" : "#ffffff";
+  return lum > 170 ? "#1C1B33" : "#ffffff";
 };
-// Ô màu đặc, có quầng sáng cùng màu
-const solid = (c: string): CSSProperties => ({
-  background: c,
-  color: inkOn(c),
-  boxShadow: `0 8px 18px -8px ${c}`,
-});
-// Phủ một lớp màu rất nhạt lên nền trắng
-const wash = (c: string, pct: number) => `color-mix(in srgb, ${c} ${pct}%, white)`;
+// Ô màu đặc, phẳng
+const solid = (c: string): CSSProperties => ({ background: c, color: inkOn(c) });
 
 /* ---------- Chọn màu tự do (HSL) ---------- */
 const HEX_RE = /^#[0-9a-f]{6}$/i;
@@ -144,7 +180,7 @@ function GradientBar({
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={value}
-        className="relative h-3 cursor-pointer touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/40 focus-visible:ring-offset-2"
+        className="relative h-3 cursor-pointer touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--d-ink)/0.5)] focus-visible:ring-offset-2"
         style={{ background: gradient }}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -175,9 +211,9 @@ function GradientBar({
 
 function SectionTitle({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
   return (
-    <h4 className="flex items-center gap-2.5 text-sm font-semibold text-zinc-900">
-      <span className="grid h-7 w-7 place-items-center rounded-lg bg-zinc-100 text-zinc-500">
-        <Icon className="h-3.5 w-3.5" />
+    <h4 className={cn(DISPLAY, "flex items-center gap-3 text-base font-extrabold")}>
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[color:rgb(var(--d-tint))] text-[color:rgb(var(--d-ink))]">
+        <Icon className="h-4 w-4" />
       </span>
       {children}
     </h4>
@@ -187,6 +223,7 @@ function SectionTitle({ icon: Icon, children }: { icon: LucideIcon; children: Re
 export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean; onOpenChange: (o: boolean) => void; cls?: any }) {
   const { t, user, lang } = useApp();
   const vi = lang === "vi";
+  const brandVars = useMemo(readBrandVars, [open]);
   const qc = useQueryClient();
   const schedulesQuery = useClassSchedules();
 
@@ -351,39 +388,41 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={cn(
-          "flex max-h-[90vh] max-w-2xl flex-col gap-0 overflow-hidden rounded-2xl border-zinc-200 bg-white p-0 shadow-xl",
+          "flex max-h-[92vh] w-[calc(100%-1rem)] max-w-2xl flex-col gap-0 overflow-hidden rounded-[28px] border-0 bg-[#ECEEF8] p-0 text-[#1C1B33] shadow-2xl sm:max-w-2xl sm:rounded-[28px]",
+          // Nút đóng (X) nằm trên nền màu đậm nên đổi sang trắng
+          "[&>button]:right-6 [&>button]:top-6 [&>button]:grid [&>button]:h-8 [&>button]:w-8 [&>button]:place-items-center [&>button]:rounded-full [&>button]:bg-white/15 [&>button]:text-white [&>button]:opacity-100 [&>button:hover]:bg-white/25",
           FONT,
         )}
+        style={brandVars}
         onInteractOutside={(e) => e.preventDefault()}
       >
-        <style>{`@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap');`}</style>
+        <style>{`@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&display=swap');`}</style>
 
-        {/* HEADER: giống thẻ lớp — vạch màu trên cùng, nền phủ sắc nhạt, ô icon đặc theo màu đang chọn */}
+        {/* TIÊU ĐỀ: khối đổ màu chủ đạo, ô icon theo màu lớp đang chọn */}
         <DialogHeader
-          className="relative shrink-0 space-y-0 border-b pb-5 pl-6 pr-14 pt-7 text-left transition-colors"
-          style={{ background: wash(color, 8), borderColor: wash(color, 38) }}
+          className="m-2 shrink-0 space-y-0 rounded-[22px] p-4 pr-14 text-left text-white sm:m-3 sm:p-5 sm:pr-16"
+          style={{ background: "linear-gradient(125deg, rgb(var(--d-ink-hover)), rgb(var(--d-ink)))" }}
         >
-          <div className="absolute inset-x-0 top-0 h-1.5 transition-colors" style={{ background: color }} />
           <div className="flex items-center gap-3.5">
-            <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl transition-colors" style={solid(color)}>
-              <BookOpen className="h-5 w-5" />
+            <div className="grid h-14 w-14 shrink-0 place-items-center rounded-[20px] ring-2 ring-white/70 transition-colors" style={solid(color)}>
+              <BookOpen className="h-6 w-6" />
             </div>
             <div className="min-w-0">
-              <DialogTitle className="text-lg font-semibold tracking-tight text-zinc-900 sm:text-xl">
+              <DialogTitle className={cn(DISPLAY, "text-xl font-extrabold leading-tight tracking-tight text-white sm:text-2xl")}>
                 {cls ? (vi ? "Chỉnh sửa lớp học" : "Edit Class") : (vi ? "Tạo lớp học mới" : "Create New Class")}
               </DialogTitle>
-              <p className="mt-0.5 text-sm text-zinc-500">
+              <DialogDescription className="mt-1 text-sm text-white/80">
                 {vi ? "Điền thông tin lớp và xếp lịch học cố định hàng tuần." : "Fill in class details and configure weekly slots."}
-              </p>
+              </DialogDescription>
             </div>
           </div>
         </DialogHeader>
 
         {/* NỘI DUNG FORM (cuộn được) */}
-        <div className="flex-1 space-y-6 overflow-y-auto p-6">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-2 pb-3 sm:px-3">
 
           {/* 1. THÔNG TIN CHUNG */}
-          <section className="space-y-4">
+          <section className={CARD}>
             <SectionTitle icon={BookOpen}>{vi ? "Thông tin chung" : "General Info"}</SectionTitle>
 
             <div>
@@ -391,7 +430,7 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
               <Input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Ví dụ: Lớp Toán 12 - Ôn Thi THPT"
+                placeholder={vi ? "Ví dụ: Lớp Toán 12 - Ôn Thi THPT" : "e.g. Grade 12 Math - Exam Prep"}
                 className={FIELD}
               />
             </div>
@@ -403,7 +442,7 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
                   <SelectTrigger className={FIELD}>
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent className={cn("rounded-xl text-sm", FONT)}>
+                  <SelectContent className={cn("rounded-2xl text-sm", FONT)}>
                     <SelectItem value="none">{catLabels.none}</SelectItem>
                     <SelectItem value="math">{catLabels.math}</SelectItem>
                     <SelectItem value="english">{catLabels.english}</SelectItem>
@@ -415,7 +454,7 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
                 <Input
                   value={grade}
                   onChange={(e) => setGrade(e.target.value)}
-                  placeholder="Lớp 10, Khối 12..."
+                  placeholder={vi ? "Lớp 10, Khối 12..." : "Grade 10, Grade 12..."}
                   className={FIELD}
                 />
               </div>
@@ -423,7 +462,7 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
 
             <div>
               <Label className={LABEL}>{vi ? "Hình thức" : "Format"}</Label>
-              <div className="inline-flex w-fit gap-0.5 rounded-full bg-zinc-100 p-1">
+              <div className="flex w-fit gap-1 rounded-full bg-[#F4F5FC] p-1">
                 {(["offline", "online"] as const).map((m) => (
                   <button
                     key={m}
@@ -431,8 +470,9 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
                     aria-pressed={mode === m}
                     onClick={() => setMode(m)}
                     className={cn(
-                      "flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/30",
-                      mode === m ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-900"
+                      "flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-4 text-sm font-bold transition-colors",
+                      RING,
+                      mode === m ? `${INK_BG} text-white` : "text-slate-500 hover:bg-white hover:text-slate-900"
                     )}
                   >
                     {m === "online" ? <Video className="h-4 w-4" /> : <MapPin className="h-4 w-4" />}
@@ -446,7 +486,7 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
               <div>
                 <Label className={LABEL}>{vi ? "Link học" : "Class link"}</Label>
                 <div className="relative">
-                  <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                  <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <Input
                     type="url"
                     inputMode="url"
@@ -456,7 +496,7 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
                     className={cn(FIELD, "pl-10")}
                   />
                 </div>
-                <p className="mt-1.5 text-xs text-zinc-500">
+                <p className="mt-1.5 text-xs text-slate-500">
                   {vi ? "Dán link Google Meet, Zoom, Teams… của lớp (không bắt buộc)." : "Paste the Google Meet, Zoom or Teams link for this class (optional)."}
                 </p>
               </div>
@@ -464,7 +504,7 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
           </section>
 
           {/* 2. THỜI GIAN & HỌC PHÍ */}
-          <section className="space-y-4 border-t border-zinc-100 pt-6">
+          <section className={CARD}>
             <SectionTitle icon={Wallet}>{vi ? "Thời gian & Học phí" : "Duration & Fees"}</SectionTitle>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -510,17 +550,17 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
                   value={feePerMonth}
                   onChange={(e) => setFeePerMonth(e.target.value)}
                   placeholder="0"
-                  className={cn(FIELD, "bg-zinc-50 font-semibold text-zinc-900")}
+                  className={cn(FIELD, "bg-[color:rgb(var(--d-tint))] font-extrabold text-[color:rgb(var(--d-ink))]")}
                 />
               </div>
             </div>
 
-            <div className="rounded-xl border border-[#FFB547]/40 bg-[#FFB547]/10 px-3.5 py-2.5 text-xs leading-relaxed text-zinc-700">
+            <div className="rounded-2xl bg-[#FFE7A3] px-4 py-3 text-xs font-medium leading-relaxed text-[#4A3500]">
               {showCalc ? (
                 <>
                   {fmt(perSessionNum)} ₫ × {perWeekNum} {vi ? "buổi/tuần" : "sessions/week"} × {WEEKS_PER_MONTH} {vi ? "tuần" : "weeks"}
                   {" "}= {perWeekNum * WEEKS_PER_MONTH} {vi ? "buổi/tháng" : "sessions/month"} →{" "}
-                  <b className="text-sm font-semibold tabular-nums text-zinc-900">{fmt(perSessionNum * perWeekNum * WEEKS_PER_MONTH)} ₫</b>
+                  <b className="text-sm font-extrabold tabular-nums">{fmt(perSessionNum * perWeekNum * WEEKS_PER_MONTH)} ₫</b>
                 </>
               ) : (
                 vi
@@ -531,15 +571,15 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
           </section>
 
           {/* 3. MÀU SẮC & GHI CHÚ */}
-          <section className="space-y-4 border-t border-zinc-100 pt-6">
+          <section className={CARD}>
             <SectionTitle icon={Palette}>{vi ? "Màu sắc & Ghi chú" : "Color & Notes"}</SectionTitle>
 
             <div>
               <Label className={LABEL}>{vi ? "Màu sắc đại diện" : "Class color"}</Label>
-              <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-4">
+              <div className="space-y-4 rounded-2xl bg-[#F4F5FC] p-4">
                 {/* Xem trước + mã hex + màu gợi ý */}
                 <div className="flex flex-wrap items-center gap-3">
-                  <div className="h-10 w-10 shrink-0 rounded-xl transition-colors" style={solid(color)} />
+                  <div className="h-10 w-10 shrink-0 rounded-2xl transition-colors" style={solid(color)} />
                   <Input
                     value={hexText}
                     maxLength={7}
@@ -555,18 +595,20 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
                       }
                     }}
                     onBlur={() => setHexText(color)}
-                    className={cn(FIELD, "h-9 w-28 font-mono uppercase")}
+                    className={cn(FIELD, "h-10 w-28 bg-white font-mono uppercase")}
                   />
-                  <div className="ml-auto flex flex-wrap gap-1.5">
+                  <div className="ml-auto flex flex-wrap gap-2">
                     {COLORS.map((c) => (
                       <button
                         key={c}
                         type="button"
                         aria-label={c}
+                        aria-pressed={color.toLowerCase() === c}
                         onClick={() => applyHex(c)}
                         className={cn(
-                          "h-6 w-6 cursor-pointer rounded-full transition-all",
-                          color.toLowerCase() === c ? "scale-110 ring-2 ring-[#0B1B3A] ring-offset-2" : "hover:scale-110"
+                          "h-7 w-7 cursor-pointer rounded-full border-2 border-white transition-transform",
+                          RING,
+                          color.toLowerCase() === c ? "scale-110 ring-2 ring-[color:rgb(var(--d-ink))]" : "hover:scale-110"
                         )}
                         style={{ background: c }}
                       />
@@ -577,7 +619,7 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
                 {/* Thanh màu tự chọn */}
                 <div className="space-y-3">
                   <div className="flex items-center gap-3">
-                    <span className="w-20 shrink-0 text-xs font-medium text-zinc-500">{vi ? "Sắc màu" : "Hue"}</span>
+                    <span className="w-20 shrink-0 text-xs font-bold text-slate-500">{vi ? "Sắc màu" : "Hue"}</span>
                     <div className="flex-1">
                       <GradientBar
                         label={vi ? "Sắc màu" : "Hue"}
@@ -591,7 +633,7 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="w-20 shrink-0 text-xs font-medium text-zinc-500">{vi ? "Độ đậm" : "Saturation"}</span>
+                    <span className="w-20 shrink-0 text-xs font-bold text-slate-500">{vi ? "Độ đậm" : "Saturation"}</span>
                     <div className="flex-1">
                       <GradientBar
                         label={vi ? "Độ đậm" : "Saturation"}
@@ -605,7 +647,7 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="w-20 shrink-0 text-xs font-medium text-zinc-500">{vi ? "Độ sáng" : "Lightness"}</span>
+                    <span className="w-20 shrink-0 text-xs font-bold text-slate-500">{vi ? "Độ sáng" : "Lightness"}</span>
                     <div className="flex-1">
                       <GradientBar
                         label={vi ? "Độ sáng" : "Lightness"}
@@ -627,25 +669,25 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
               <Textarea
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Thêm ghi chú về giáo trình, yêu cầu… (có thể dán link)"
+                placeholder={vi ? "Thêm ghi chú về giáo trình, yêu cầu… (có thể dán link)" : "Notes about materials, requirements… (links allowed)"}
                 className={AREA}
               />
             </div>
           </section>
 
           {/* 4. LỊCH HỌC CỐ ĐỊNH HÀNG TUẦN */}
-          <section className="space-y-4 border-t border-zinc-100 pt-6">
-            <div className="flex items-center justify-between gap-3">
+          <section className={CARD}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <SectionTitle icon={Clock}>
                 {t.weeklySchedule || (vi ? "Lịch học cố định hàng tuần" : "Weekly schedule")}
               </SectionTitle>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 onClick={addSchedule}
-                className="h-9 shrink-0 cursor-pointer gap-1.5 rounded-xl border-zinc-200 px-3 text-sm font-medium text-zinc-700 shadow-none hover:bg-zinc-50"
+                className="h-9 shrink-0 cursor-pointer gap-1.5 rounded-full bg-[color:rgb(var(--d-tint))] px-4 text-sm font-bold text-[color:rgb(var(--d-ink))] hover:bg-[color:rgb(var(--d-ink)/0.14)] hover:text-[color:rgb(var(--d-ink))]"
               >
-                <Plus className="h-4 w-4 text-[#FFB547]" strokeWidth={2.5} />
+                <Plus className="h-4 w-4" strokeWidth={2.5} />
                 {vi ? "Thêm ca học" : "Add slot"}
               </Button>
             </div>
@@ -657,15 +699,15 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
             ) : (
               <div className="space-y-2.5">
                 {schedules.map((s, i) => (
-                  <div key={i} className="flex flex-col items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50/70 p-2.5 sm:flex-row">
+                  <div key={i} className="flex flex-col items-center gap-2 rounded-2xl bg-[#F4F5FC] p-2 sm:flex-row">
                     <Select
                       value={String(s.day_of_week)}
                       onValueChange={(v) => updateSchedule(i, "day_of_week", Number(v))}
                     >
-                      <SelectTrigger className={cn(FIELD, "h-9 w-full font-medium sm:w-36")}>
+                      <SelectTrigger className={cn(FIELD, "h-10 w-full bg-white font-bold sm:w-36")}>
                         <SelectValue />
                       </SelectTrigger>
-                      <SelectContent className={cn("rounded-xl text-sm", FONT)}>
+                      <SelectContent className={cn("rounded-2xl text-sm", FONT)}>
                         {t.days.map((d: string, idx: number) => (
                           <SelectItem key={idx} value={String(idx)}>
                             {d}
@@ -679,14 +721,14 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
                         type="time"
                         value={s.start_time}
                         onChange={(e) => updateSchedule(i, "start_time", e.target.value)}
-                        className={cn(FIELD, "h-9 font-medium tabular-nums")}
+                        className={cn(FIELD, "h-10 bg-white font-bold tabular-nums")}
                       />
-                      <span className="text-sm font-medium text-zinc-400">–</span>
+                      <span className="text-sm font-medium text-slate-400">–</span>
                       <Input
                         type="time"
                         value={s.end_time}
                         onChange={(e) => updateSchedule(i, "end_time", e.target.value)}
-                        className={cn(FIELD, "h-9 font-medium tabular-nums")}
+                        className={cn(FIELD, "h-10 bg-white font-bold tabular-nums")}
                       />
                     </div>
 
@@ -696,7 +738,7 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
                       size="icon"
                       aria-label={vi ? "Xóa ca học" : "Remove slot"}
                       onClick={() => removeSchedule(i)}
-                      className="h-8 w-8 shrink-0 cursor-pointer rounded-lg text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                      className="h-9 w-9 shrink-0 cursor-pointer rounded-full text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -707,17 +749,21 @@ export default function ClassDialog({ open, onOpenChange, cls }: { open: boolean
           </section>
         </div>
 
-        {/* FOOTER */}
-        <DialogFooter className="flex shrink-0 flex-row items-center justify-end gap-2 border-t border-zinc-100 bg-white px-6 py-4 sm:space-x-0">
+        {/* CHÂN POPUP */}
+        <DialogFooter className="flex shrink-0 flex-row items-center justify-end gap-2 bg-white px-4 py-3 sm:space-x-0 sm:px-6">
           <Button
             type="button"
             variant="ghost"
             onClick={() => onOpenChange(false)}
-            className="h-10 cursor-pointer rounded-xl px-4 text-sm font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+            className="h-11 cursor-pointer rounded-xl px-5 text-sm font-bold text-slate-600 hover:bg-[#F4F5FC] hover:text-slate-900"
           >
             {t.cancel}
           </Button>
-          <Button type="button" onClick={save} className={cn(PRIMARY, "cursor-pointer")}>
+          <Button
+            type="button"
+            onClick={save}
+            className={cn("h-11 cursor-pointer rounded-xl px-7 text-sm font-bold text-white hover:bg-[color:rgb(var(--d-ink-hover))]", INK_BG)}
+          >
             {t.save}
           </Button>
         </DialogFooter>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import {
   Plus,
@@ -8,16 +8,16 @@ import {
   Pencil,
   Trash2,
   Users,
-  Clock,
   BookOpen,
   MoreVertical,
   Search,
   ArrowUpDown,
   ArrowUpRight,
+  ArrowRight,
   Video,
   ExternalLink,
-  Sparkles,
   CalendarClock,
+  CalendarRange,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,87 +35,100 @@ import { cn } from "@/lib/utils";
 import ColorPickerButton, { colorOf, useColorDraft } from "@/components/Colorpickerbutton";
 
 /* ---------------- KIỂU GIAO DIỆN ----------------
-   Cùng ngôn ngữ thiết kế "Aurora + Bento" với trang Dashboard và trang Học sinh:
-   - Phần chào là khối mận đậm có ba quầng sáng aurora trôi chậm, kèm thẻ kính mờ thống kê nhanh.
-   - Thẻ lớp bo tròn lớn, có ánh sáng đi theo con trỏ chuột (spotlight) mang màu riêng của từng lớp.
-   - Thẻ và khối xuất hiện lần lượt từng cái; mọi chuyển động tắt khi người dùng bật "giảm chuyển động".
-   Bảng màu: mận đậm #3B1553 · hổ phách #FFB547 · tím hồng cho aurora.
-   Màu của từng lớp (do người dùng chọn) vẫn là điểm nhấn chính: vạch màu trên thẻ, ô icon đặc, nền thẻ phủ sắc rất nhạt. */
+   Cùng phong cách "studio" với trang Dashboard:
+   - Tiêu đề lớn (Bricolage Grotesque), khối chính đổ màu chủ đạo, lưới 2x2 số liệu có ô xanh mint.
+   - Danh sách lớp nằm trong khung trắng, mỗi lớp là một thẻ xám tím phẳng, không đổ bóng.
+   - Màu chủ đạo lấy theo màu đã chọn ở Dashboard (nút "Giao diện"). Màu riêng của từng lớp hiện ở ô icon. */
 const FONT = "font-['Be_Vietnam_Pro',sans-serif]";
-// Số đếm dùng chữ đơn cách (mono) cho cảm giác "bảng điều khiển"
-const MONO = "font-['JetBrains_Mono',ui-monospace,monospace]";
-const CARD =
-  "rounded-[28px] border border-zinc-200/70 bg-white shadow-[0_1px_2px_rgba(59,21,83,0.04),0_18px_44px_-22px_rgba(59,21,83,0.22)]";
-// Kính mờ đặt trên nền mận đậm / aurora
-const GLASS = "border border-white/15 bg-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xl";
-// Chip trong phần chào (nền mận đậm)
-const HERO_CHIP = "inline-flex h-9 items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 text-sm font-medium text-white backdrop-blur-md";
-// Chip ca học trên thẻ lớp (nền sáng), màu được phủ theo màu lớp
-const SLOT_CHIP = "inline-flex items-center gap-1 rounded-full border border-zinc-200 px-2.5 py-0.5 text-xs font-medium text-zinc-600";
+const DISPLAY = "font-['Bricolage_Grotesque',sans-serif]";
+
+// Hai giá trị này phải trùng với trang Dashboard (sửa DEFAULT_BRAND ở đó thì sửa cả ở đây)
+const DEFAULT_BRAND = "#5B4BDB";
+const BRAND_STORAGE_KEY = "dashboard-brand-color";
+
+type RGB = [number, number, number];
+const hslToRgb = (h: number, s: number, l: number): RGB => {
+  const hh = ((h % 360) + 360) % 360;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => {
+    const k = (n + hh / 30) % 12;
+    return l - a * Math.max(-1, Math.min(k - 3, Math.min(9 - k, 1)));
+  };
+  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+};
+const channelLum = (c: number) => {
+  const v = c / 255;
+  return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+};
+const contrastWithWhite = ([r, g, b]: RGB) => 1.05 / (0.2126 * channelLum(r) + 0.7152 * channelLum(g) + 0.0722 * channelLum(b) + 0.05);
+
+// Đọc màu đã chọn ở Dashboard rồi tạo các biến màu (cùng công thức với Dashboard)
+const readBrandVars = (): CSSProperties => {
+  let hex = DEFAULT_BRAND;
+  try {
+    const v = JSON.parse(window.localStorage.getItem(BRAND_STORAGE_KEY) || "null");
+    if (v && v.d === DEFAULT_BRAND && /^#[0-9a-f]{6}$/i.test(v.c)) hex = v.c;
+  } catch {
+    /* trình duyệt chặn lưu trữ: dùng màu mặc định */
+  }
+  const n = parseInt(hex.slice(1), 16);
+  const r = ((n >> 16) & 255) / 255;
+  const g = ((n >> 8) & 255) / 255;
+  const b = (n & 255) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  const s0 = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  const h = d === 0 ? 0 : ((max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 + 360) % 360;
+  const neutral = s0 < 0.08;
+  const sat = neutral ? s0 : Math.min(0.9, Math.max(0.58, s0));
+  let ink = Math.min(0.48, Math.max(0.28, l));
+  while (ink > 0.14 && contrastWithWhite(hslToRgb(h, sat, ink)) < 4.8) ink -= 0.01;
+  return {
+    "--d-ink": hslToRgb(h, sat, ink).join(" "),
+    "--d-ink-hover": hslToRgb(h, sat, Math.max(0.12, ink - 0.07)).join(" "),
+    "--d-tint": hslToRgb(h, neutral ? s0 : 0.62, 0.96).join(" "),
+  } as CSSProperties;
+};
+
+const PANEL = "rounded-[28px] bg-white";
+const SOFT = "bg-[#F4F5FC]";
+const INK_BG = "bg-[color:rgb(var(--d-ink))]";
+const RING = "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)]";
+const PILL = "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-extrabold";
+const SLOT_CHIP = "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full py-1 pl-1 pr-3 text-xs font-bold";
 const FIELD =
-  "h-10 rounded-full border-zinc-200 bg-white text-sm shadow-none placeholder:text-zinc-400 focus-visible:border-[#3B1553] focus-visible:ring-2 focus-visible:ring-[#3B1553]/10";
-const ICON_BTN = "relative z-20 h-8 w-8 rounded-lg text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900";
-const PRIMARY = "h-10 shrink-0 gap-2 rounded-xl bg-[#3B1553] px-4 text-sm font-semibold text-white shadow-md shadow-[#3B1553]/25 hover:bg-[#521F70]";
-const SEG = "flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-3xl bg-zinc-100 p-1";
+  "h-10 rounded-full border-0 bg-[#F4F5FC] text-sm shadow-none placeholder:text-slate-400 focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.18)]";
+const ICON_BTN = "relative z-20 h-8 w-8 rounded-full text-slate-400 hover:bg-white hover:text-slate-900";
+const BTN_PRIMARY = `h-10 shrink-0 gap-2 rounded-xl ${INK_BG} px-4 text-sm font-semibold text-white hover:brightness-110`;
+const SEG = `flex w-fit max-w-full gap-1 overflow-x-auto rounded-full p-1 ${SOFT}`;
 const segBtn = (active: boolean) =>
   cn(
-    "h-8 shrink-0 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B1553]/30",
-    active ? "bg-[#3B1553] text-white shadow-sm" : "text-zinc-500 hover:text-zinc-900",
+    "h-9 shrink-0 whitespace-nowrap rounded-full px-4 text-sm font-bold transition-colors",
+    RING,
+    active ? `${INK_BG} text-white` : "text-slate-500 hover:bg-white hover:text-slate-900",
   );
 
-// Nền gradient mận đậm (phần chào)
-const HERO_BG: CSSProperties = {
-  backgroundImage: "linear-gradient(140deg, #1F0A30 0%, #3B1553 52%, #5A2179 100%)",
-};
-const ICON_TILE_BG: CSSProperties = { backgroundImage: "linear-gradient(145deg, #3B1553 0%, #6B2A8F 100%)" };
-// Lưới chấm mờ phủ lên nền mận đậm, mờ dần về phía góc trái dưới
-const DOT_BG: CSSProperties = {
-  backgroundImage: "radial-gradient(rgba(255,255,255,0.16) 1px, transparent 1px)",
-  backgroundSize: "22px 22px",
-  WebkitMaskImage: "radial-gradient(80% 110% at 100% 0%, #000 0%, transparent 70%)",
-  maskImage: "radial-gradient(80% 110% at 100% 0%, #000 0%, transparent 70%)",
-};
-
-// CSS dùng chung với Dashboard: chữ, chuyển động aurora, hiệu ứng xuất hiện, spotlight
-const DASH_CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap');
-@keyframes dash-drift-a { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(9%,10%,0) scale(1.14); } }
-@keyframes dash-drift-b { 0%,100% { transform: translate3d(0,0,0) scale(1.05); } 50% { transform: translate3d(-10%,12%,0) scale(0.92); } }
-@keyframes dash-drift-c { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(12%,-9%,0) scale(1.18); } }
-@keyframes dash-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
-@keyframes dash-sheen { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
-.dash-aurora-a { animation: dash-drift-a 20s ease-in-out infinite; }
-.dash-aurora-b { animation: dash-drift-b 24s ease-in-out infinite; }
-.dash-aurora-c { animation: dash-drift-c 28s ease-in-out infinite; }
-.dash-rise { animation: dash-rise .6s cubic-bezier(.2,.7,.2,1) backwards; animation-delay: var(--d, 0ms); }
-.dash-sheen { background-size: 200% 100%; animation: dash-sheen 7s linear infinite; }
-.dash-spot .dash-spot-glow { opacity: 0; transition: opacity .25s ease; }
-.dash-spot:hover .dash-spot-glow { opacity: 1; }
-@media (prefers-reduced-motion: reduce) {
-  .dash-aurora-a, .dash-aurora-b, .dash-aurora-c, .dash-rise, .dash-sheen { animation: none !important; }
-  .dash-spot .dash-spot-glow { transition: none; }
-}
+const PAGE_CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&display=swap');
+@keyframes cls-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.cls-rise { animation: cls-rise .6s cubic-bezier(.2,.7,.2,1) backwards; animation-delay: var(--d, 0ms); }
+@media (prefers-reduced-motion: reduce) { .cls-rise { animation: none !important; } }
 `;
 
 const rise = (ms: number) => ({ "--d": `${ms}ms` }) as CSSProperties;
 
-// Chọn chữ mận đậm hay trắng để luôn đọc rõ trên màu nền do người dùng chọn
+// Chọn chữ tối hay trắng để luôn đọc rõ trên màu nền do người dùng chọn
 const inkOn = (c: string) => {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(c).trim());
   if (!m) return "#ffffff";
   const n = parseInt(m[1], 16);
   const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-  return lum > 170 ? "#3B1553" : "#ffffff";
+  return lum > 170 ? "#1C1B33" : "#ffffff";
 };
-// Ô màu đặc, có quầng sáng cùng màu để nổi bật
-const solid = (c: string): CSSProperties => ({
-  background: c,
-  color: inkOn(c),
-  boxShadow: `0 8px 18px -8px ${c}`,
-});
-// Phủ một lớp màu rất nhạt lên nền trắng, và chữ đậm cùng tông
-const wash = (c: string, pct: number) => `color-mix(in srgb, ${c} ${pct}%, white)`;
-const deep = (c: string) => `color-mix(in srgb, ${c} 62%, black)`;
+// Màu nhận diện của lớp: nền phẳng
+const solid = (c: string): CSSProperties => ({ background: c, color: inkOn(c) });
 
 // Link học online của lớp: có link nghĩa là lớp học online
 const LINK_KEYS = ["link", "online_link", "meeting_link", "meeting_url", "meet_link", "zoom_link", "class_link", "url"];
@@ -184,68 +197,6 @@ function CountNum({ value }: { value: number }) {
   return <>{Math.round(v)}</>;
 }
 
-// Thẻ có ánh sáng đi theo con trỏ chuột (chỉ trang trí, không chặn thao tác)
-function Spot({
-  className,
-  children,
-  tint = "rgba(139,63,208,0.10)",
-  style,
-}: {
-  className?: string;
-  children: ReactNode;
-  tint?: string;
-  style?: CSSProperties;
-}) {
-  return (
-    <div
-      className={cn("dash-spot relative", className)}
-      style={style}
-      onMouseMove={(e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        e.currentTarget.style.setProperty("--mx", `${e.clientX - r.left}px`);
-        e.currentTarget.style.setProperty("--my", `${e.clientY - r.top}px`);
-      }}
-    >
-      {children}
-      <div
-        aria-hidden
-        className="dash-spot-glow pointer-events-none absolute inset-0 rounded-[inherit]"
-        style={{ background: `radial-gradient(340px circle at var(--mx, 50%) var(--my, 0%), ${tint}, transparent 65%)` }}
-      />
-    </div>
-  );
-}
-
-// Vòng tiến độ có gradient hổ phách (dùng cho tỉ lệ lớp đã xếp ca học)
-function ProgressRing({ pct, size = 56, stroke = 5, id = "cls-ring" }: { pct: number; size?: number; stroke?: number; id?: string }) {
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const safe = Math.min(100, Math.max(0, pct));
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" aria-hidden="true">
-      <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#FFD27A" />
-          <stop offset="100%" stopColor="#FF8A5B" />
-        </linearGradient>
-      </defs>
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth={stroke} />
-      <circle
-        cx={size / 2}
-        cy={size / 2}
-        r={r}
-        fill="none"
-        stroke={`url(#${id})`}
-        strokeWidth={stroke}
-        strokeLinecap="round"
-        strokeDasharray={c}
-        strokeDashoffset={c - (c * safe) / 100}
-        className="transition-all duration-700 motion-reduce:transition-none"
-      />
-    </svg>
-  );
-}
-
 export default function Classes() {
   const { t, lang } = useApp();
   const classes = useClasses();
@@ -255,6 +206,7 @@ export default function Classes() {
   const confirm = useConfirm();
   // Màu đang kéo dở của từng lớp (xem trước ngay, chưa lưu)
   const colors = useColorDraft();
+  const [brandVars] = useState(readBrandVars);
 
   const [view, setView] = useState<"grid" | "list">("grid");
   const [open, setOpen] = useState(false);
@@ -341,8 +293,7 @@ export default function Classes() {
         target="_blank"
         rel="noopener noreferrer"
         title={url}
-        className="relative z-20 inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B1553]/40"
-        style={solid(classColor(c))}
+        className={cn("relative z-20 inline-flex h-9 max-w-full shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-bold text-white hover:brightness-110", INK_BG, RING)}
       >
         <Video className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate">Vào lớp online</span>
@@ -366,14 +317,26 @@ export default function Classes() {
   const unscheduledCount = totalClasses - scheduledCount;
   const scheduledPct = totalClasses > 0 ? Math.round((scheduledCount / totalClasses) * 100) : 0;
   const previewClasses = allClasses.slice(0, 5);
+  const catCounts = [
+    { label: catLabels.math, value: allClasses.filter((c: any) => c.category === "math").length },
+    { label: catLabels.english, value: allClasses.filter((c: any) => c.category === "english").length },
+    { label: catLabels.none, value: allClasses.filter((c: any) => !c.category).length },
+  ];
+  const dateLabel = new Date().toLocaleDateString(vi ? "vi-VN" : "en-US", { weekday: "long", day: "numeric", month: "long" });
 
-  const heroTiles = [
-    { label: vi ? "Lượt học sinh" : "Enrollments", value: totalStudentsAll, warn: false },
-    { label: vi ? "Ca học mỗi tuần" : "Weekly slots", value: weeklySlots, warn: false },
-    { label: vi ? "Lớp online" : "Online classes", value: onlineCount, warn: false },
+  const statCards = [
+    { label: vi ? "Lượt học sinh" : "Enrollments", value: totalStudentsAll, icon: Users, tile: "bg-blue-50 text-blue-700" },
+    { label: vi ? "Ca học mỗi tuần" : "Weekly slots", value: weeklySlots, icon: CalendarRange, tile: "bg-amber-50 text-amber-700" },
+    { label: vi ? "Lớp online" : "Online classes", value: onlineCount, icon: Video, tile: "bg-violet-50 text-violet-700" },
   ];
 
-  const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B1553] focus-visible:ring-offset-2 focus-visible:ring-offset-white";
+  const slotChips = (c: any, bg: string) =>
+    slots(c.id).map((s: any) => (
+      <span key={s.id} className={cn(SLOT_CHIP, bg)}>
+        <span className="rounded-full bg-[#FFE7A3] px-2 py-0.5 tabular-nums text-[#4A3500]">{s.start_time.slice(0, 5)}</span>
+        {t.days[s.day_of_week]}
+      </span>
+    ));
 
   const rowMenu = (c: any) => (
     <DropdownMenu>
@@ -403,147 +366,179 @@ export default function Classes() {
   );
 
   return (
-    <div className={cn("mx-auto max-w-7xl space-y-5 pb-12", FONT)}>
-      <style>{DASH_CSS}</style>
+    <div className={cn("mx-auto w-full max-w-[1600px] space-y-[18px] pb-16 text-[#1C1B33]", FONT)} style={brandVars}>
+      <style>{PAGE_CSS}</style>
 
-      {/* ========== PHẦN CHÀO (aurora) + THỐNG KÊ NHANH ========== */}
-      <section
-        className="dash-rise relative isolate overflow-hidden rounded-[36px] p-6 text-white shadow-[0_30px_60px_-30px_rgba(59,21,83,0.85)] sm:p-9"
-        style={HERO_BG}
-      >
-        <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-          <div className="dash-aurora-a absolute -left-24 -top-32 h-96 w-96 rounded-full bg-fuchsia-500/60 blur-[90px]" />
-          <div className="dash-aurora-b absolute -right-16 -top-10 h-[26rem] w-[26rem] rounded-full bg-[#FFB547]/40 blur-[100px]" />
-          <div className="dash-aurora-c absolute -bottom-44 left-1/3 h-96 w-96 rounded-full bg-pink-400/30 blur-[100px]" />
-          <div className="absolute inset-0" style={DOT_BG} />
+      {/* ========== TIÊU ĐỀ TRANG ========== */}
+      <header className="cls-rise flex flex-wrap items-end justify-between gap-4 px-1 pt-3.5">
+        <div className="min-w-0">
+          <div className="text-xs text-[#6C6B88]">
+            {vi ? "Quản lý lớp học" : "Class management"} <span aria-hidden className="text-slate-300">/</span> {dateLabel}
+          </div>
+          <h1 className={cn(DISPLAY, "text-[clamp(30px,4vw,52px)] font-extrabold leading-[1.15] tracking-[-0.025em]")}>{t.classes}</h1>
+          <p className="text-sm text-[#5D5C78]">
+            {vi ? "Quản lý lớp học, sĩ số và ca học trong tuần." : "Manage classes, enrolled students and weekly schedules."}
+          </p>
         </div>
-
-        <div className="relative grid gap-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-stretch">
-          <div className="flex min-w-0 flex-col justify-between gap-8">
-            <div className="space-y-5">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-[#FFB547] ring-1 ring-white/10">
-                <Sparkles className="h-3.5 w-3.5" />
-                {vi ? "Quản lý lớp học" : "Class management"}
+        {unscheduledCount > 0 && (
+          <div className="flex items-center gap-2.5 rounded-full bg-[#FFE7A3] py-1.5 pl-1.5 pr-4 text-[#4A3500]">
+            <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-white">
+              <CalendarClock className="h-4 w-4 text-amber-700" />
+            </span>
+            <span>
+              <span className="block text-[11px]">{vi ? "Lịch dạy cần bổ sung" : "Schedule to complete"}</span>
+              <span className="block text-[11px] font-bold">
+                {unscheduledCount} {vi ? "lớp chưa xếp ca" : "unscheduled classes"}
               </span>
-              <h1 className="text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl">
-                <span className="dash-sheen bg-gradient-to-r from-[#FFD27A] via-[#FF9A6B] to-[#FFD27A] bg-clip-text text-transparent">{t.classes}</span>
-              </h1>
-              <p className="max-w-md text-sm leading-relaxed text-white/65">
-                {vi ? "Quản lý lớp học, sĩ số và ca học trong tuần." : "Manage classes, enrolled students and weekly schedules."}
-              </p>
-            </div>
+            </span>
+          </div>
+        )}
+      </header>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                onClick={openCreate}
-                className="h-10 gap-2 rounded-full bg-[#FFB547] px-5 text-sm font-semibold text-[#3B1553] shadow-sm shadow-[#FFB547]/40 hover:bg-[#ffa726] focus-visible:ring-2 focus-visible:ring-white/60"
-              >
-                <Plus className="h-4 w-4" strokeWidth={2.5} /> {t.addClass}
-              </Button>
-              {unscheduledCount > 0 && (
-                <span className={cn(HERO_CHIP, "border-[#FFB547]/40 bg-[#FFB547]/15 text-[#FFD9A0]")}>
-                  <CalendarClock className="h-4 w-4 text-[#FFB547]" />
-                  <span className="tabular-nums">{unscheduledCount}</span> {vi ? "lớp chưa xếp ca" : "unscheduled"}
-                </span>
-              )}
-              {onlineCount > 0 && (
-                <span className={HERO_CHIP}>
-                  <Video className="h-4 w-4 text-[#FFB547]" />
-                  <span className="tabular-nums">{onlineCount}</span> {vi ? "lớp online" : "online"}
-                </span>
-              )}
-            </div>
+      {/* ========== KHỐI CHÍNH + SỐ LIỆU ========== */}
+      <div className="grid gap-[18px] xl:grid-cols-[minmax(0,1fr)_minmax(290px,350px)]">
+        <section
+          className="cls-rise flex min-h-[290px] min-w-0 flex-col justify-between gap-6 rounded-[24px] p-4 text-white sm:rounded-[32px] sm:p-[30px]"
+          style={{ background: "linear-gradient(125deg, rgb(var(--d-ink-hover)), rgb(var(--d-ink)))", ...rise(60) }}
+        >
+          <div className="flex items-center justify-between gap-3 text-[13px] font-semibold">
+            <span className="inline-flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-[#7CF2B6]" />
+              {vi ? "Tổng quan lớp học" : "Class overview"}
+            </span>
+            <span className="text-white/80">
+              {weeklySlots} {vi ? "ca mỗi tuần" : "weekly slots"}
+            </span>
           </div>
 
-          {/* Thẻ kính mờ: tổng số lớp + cơ cấu + tỉ lệ lớp đã xếp ca */}
-          <div className={cn(GLASS, "relative flex min-w-0 flex-col justify-between gap-6 overflow-hidden rounded-[28px] p-5 sm:p-6")}>
-            <div className="flex items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-white/60">
-                <BookOpen className="h-3.5 w-3.5" />
-                {vi ? "Tổng quan" : "Overview"}
-              </span>
-              {previewClasses.length > 0 && (
-                <div className="flex -space-x-2">
-                  {previewClasses.map((c: any) => (
-                    <span
-                      key={c.id}
-                      title={c.name}
-                      className="grid h-8 w-8 place-items-center rounded-full ring-2 ring-[#3B1553]"
-                      style={solid(classColor(c))}
-                    >
-                      <BookOpen className="h-3.5 w-3.5" />
-                    </span>
-                  ))}
-                  {totalClasses > previewClasses.length && (
-                    <span className="grid h-8 min-w-8 place-items-center rounded-full bg-white/15 px-1.5 text-[11px] font-semibold ring-2 ring-[#3B1553]">
-                      +{totalClasses - previewClasses.length}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-baseline gap-2">
-              <span className={cn(MONO, "text-5xl font-bold tabular-nums tracking-tight text-[#FFD27A]")}>
+          <div>
+            <div className="flex items-baseline gap-3">
+              <span className={cn(DISPLAY, "text-[clamp(56px,7vw,88px)] font-extrabold leading-none tabular-nums")}>
                 <CountNum value={totalClasses} />
               </span>
-              <span className="text-sm font-medium text-white/55">{vi ? "lớp học" : "classes"}</span>
+              <span className="text-lg font-semibold text-white/80">{vi ? "lớp học" : "classes"}</span>
             </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              {heroTiles.map((tile) => (
-                <div key={tile.label} className="rounded-2xl bg-white/10 px-3 py-2.5 ring-1 ring-white/10 backdrop-blur-sm">
-                  <div className="text-[11px] font-medium leading-snug text-white/60">{tile.label}</div>
-                  <div className={cn("text-lg font-bold tabular-nums", tile.warn ? "text-[#FFB547]" : "text-white")}>{tile.value}</div>
-                </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {catCounts.map((x) => (
+                <span key={x.label} className="rounded-full bg-white/[0.12] px-3 py-1 text-xs font-semibold">
+                  {x.label} <b className="ml-1 tabular-nums">{x.value}</b>
+                </span>
               ))}
             </div>
+          </div>
 
-            <div className="flex items-center gap-4 border-t border-white/10 pt-4">
-              <div className="relative grid shrink-0 place-items-center">
-                <ProgressRing pct={scheduledPct} />
-                <span className="absolute text-xs font-bold tabular-nums">{scheduledPct}%</span>
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-white/60">{vi ? "Đã xếp ca học" : "Scheduled"}</div>
-                <div className="text-lg font-bold tabular-nums">
-                  {scheduledCount}
-                  <span className="text-sm font-medium text-white/50">
-                    /{totalClasses} {vi ? "lớp" : "classes"}
-                  </span>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[22px] bg-white/[0.12] p-3">
+            <div className="flex min-h-9 items-center -space-x-2">
+              {previewClasses.map((c: any) => (
+                <span
+                  key={c.id}
+                  title={c.name}
+                  className="grid h-9 w-9 place-items-center rounded-full ring-2 ring-white/80"
+                  style={solid(classColor(c))}
+                >
+                  <BookOpen className="h-4 w-4" />
+                </span>
+              ))}
+              {totalClasses > previewClasses.length && (
+                <span className="grid h-9 min-w-9 place-items-center rounded-full bg-white px-1.5 text-[11px] font-extrabold text-slate-900">
+                  +{totalClasses - previewClasses.length}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={openCreate}
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-extrabold text-slate-900 transition hover:bg-white/90 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/40"
+            >
+              <Plus className="h-4 w-4" strokeWidth={2.5} /> {t.addClass} <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </section>
+
+        <section className="cls-rise grid grid-cols-2 gap-3" style={rise(100)} aria-label={vi ? "Chỉ số tổng quan" : "Overview metrics"}>
+          {statCards.map(({ label, value, icon: Icon, tile }) => (
+            <div key={label} className={cn(PANEL, "flex min-w-0 flex-col justify-between gap-2.5 p-[18px]")}>
+              <span className={cn("grid h-12 w-12 place-items-center rounded-[20px]", tile)}>
+                <Icon className="h-5 w-5" />
+              </span>
+              <div>
+                <div className="text-xs font-bold text-slate-600">{label}</div>
+                <div className={cn(DISPLAY, "text-4xl font-extrabold leading-tight tabular-nums")}>
+                  <CountNum value={value} />
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ========== THANH CÔNG CỤ ========== */}
-      <section className={cn(CARD, "dash-rise flex flex-col gap-3 p-3.5 sm:p-4 lg:flex-row lg:items-center lg:justify-between")} style={rise(80)}>
-        <div className={SEG}>
-          {(["all", "math", "english", "none"] as const).map((k) => (
-            <button key={k} type="button" aria-pressed={cat === k} onClick={() => setCat(k)} className={segBtn(cat === k)}>
-              {catLabels[k]}
-            </button>
           ))}
+          <div className="flex min-w-0 flex-col justify-between gap-2 rounded-[28px] bg-[#CFF7E2] p-[18px] text-[#0B4A30]">
+            <span className="text-[11px] font-bold uppercase">{vi ? "Đã xếp ca học" : "Scheduled"}</span>
+            <span className={cn(DISPLAY, "text-[38px] font-extrabold leading-none tabular-nums")}>
+              {scheduledPct}
+              <small className="text-xl">%</small>
+            </span>
+            <span className="text-[11px] font-bold">
+              {scheduledCount}/{totalClasses} {vi ? "lớp" : "classes"}
+            </span>
+            <span className="block h-[7px] rounded-full bg-white">
+              <span className="block h-full rounded-full bg-[#14A46C]" style={{ width: `${scheduledPct}%` }} />
+            </span>
+          </div>
+        </section>
+      </div>
+
+      {/* ========== DANH SÁCH LỚP ========== */}
+      <section className={cn(PANEL, "cls-rise space-y-4 p-4 sm:p-[22px]")} style={rise(140)}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5">
+            <div className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-xl text-[color:rgb(var(--d-ink))]", "bg-[color:rgb(var(--d-tint))]")}>
+              <BookOpen className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-slate-400">
+                {visible.length}
+                {visible.length !== totalClasses ? ` / ${totalClasses}` : ""} {vi ? "lớp" : "classes"}
+              </div>
+              <h2 className={cn(DISPLAY, "text-xl font-extrabold leading-tight tracking-tight")}>{vi ? "Danh sách lớp" : "All classes"}</h2>
+            </div>
+          </div>
+          <div className={cn(SEG, "shrink-0")}>
+            {([["grid", LayoutGrid, "Lưới"], ["list", ListIcon, "Bảng"]] as const).map(([mode, Icon, label]) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={view === mode}
+                aria-label={label}
+                onClick={() => setView(mode)}
+                className={cn(segBtn(view === mode), "flex items-center gap-1.5")}
+              >
+                <Icon className="h-4 w-4" /> <span className="hidden sm:inline">{label}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="relative w-full sm:w-72">
-            <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-            <Input
-              placeholder={vi ? "Tìm theo tên lớp, môn học..." : "Search class name, subject..."}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className={cn(FIELD, "pl-10")}
-            />
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className={SEG}>
+            {(["all", "math", "english", "none"] as const).map((k) => (
+              <button key={k} type="button" aria-pressed={cat === k} onClick={() => setCat(k)} className={segBtn(cat === k)}>
+                {catLabels[k]}
+              </button>
+            ))}
           </div>
-          <div className="flex items-center gap-3">
-            <div className="flex-1 sm:w-52 sm:flex-none">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative w-full sm:w-72">
+              <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Input
+                placeholder={vi ? "Tìm theo tên lớp, môn học..." : "Search class name, subject..."}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className={cn(FIELD, "pl-10")}
+              />
+            </div>
+            <div className="sm:w-52">
               <Select value={sortBy} onValueChange={(val: any) => setSortBy(val)}>
-                <SelectTrigger className={cn(FIELD, "w-full font-medium text-zinc-700")}>
+                <SelectTrigger className={cn(FIELD, "w-full font-semibold text-slate-700")}>
                   <div className="flex items-center gap-2 truncate">
-                    <ArrowUpDown className="h-4 w-4 shrink-0 text-zinc-400" />
+                    <ArrowUpDown className="h-4 w-4 shrink-0 text-slate-400" />
                     <SelectValue placeholder="Sắp xếp" />
                   </div>
                 </SelectTrigger>
@@ -557,200 +552,151 @@ export default function Classes() {
                 </SelectContent>
               </Select>
             </div>
-            <span className="hidden shrink-0 rounded-full bg-zinc-100 px-3 py-1 text-xs font-medium tabular-nums text-zinc-600 xl:inline-block">
-              {visible.length}
-              {visible.length !== totalClasses ? ` / ${totalClasses}` : ""} {vi ? "lớp" : "classes"}
-            </span>
-            <div className={cn(SEG, "shrink-0")}>
-              {([["grid", LayoutGrid, "Lưới"], ["list", ListIcon, "Bảng"]] as const).map(([mode, Icon, label]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-pressed={view === mode}
-                  aria-label={label}
-                  onClick={() => setView(mode)}
-                  className={cn(segBtn(view === mode), "flex items-center gap-1.5")}
-                >
-                  <Icon className="h-4 w-4" /> <span className="hidden sm:inline">{label}</span>
-                </button>
-              ))}
+          </div>
+        </div>
+
+        {visible.length === 0 ? (
+          <div className={cn("flex flex-col items-center gap-3 rounded-[22px] px-4 py-12 text-center", SOFT)}>
+            <div className="grid h-16 w-16 place-items-center rounded-full bg-white text-[color:rgb(var(--d-ink))]">
+              <BookOpen className="h-6 w-6" />
             </div>
+            <div className="space-y-1">
+              <p className={cn(DISPLAY, "text-base font-bold")}>{t.nothingHere}</p>
+              <p className="text-xs font-semibold text-slate-500">
+                {vi ? "Không tìm thấy lớp học phù hợp với từ khóa hoặc bộ lọc." : "No classes found matching search or filter criteria."}
+              </p>
+            </div>
+            <Button onClick={openCreate} className={BTN_PRIMARY}>
+              <Plus className="h-4 w-4" /> {t.addClass}
+            </Button>
           </div>
-        </div>
-      </section>
-
-      {/* ========== DANH SÁCH LỚP ========== */}
-      {visible.length === 0 ? (
-        <div className={cn(CARD, "dash-rise flex flex-col items-center gap-4 border-dashed border-zinc-300 p-12 text-center")} style={rise(120)}>
-          <div className="grid h-14 w-14 place-items-center rounded-2xl text-[#FFB547] shadow-lg shadow-[#3B1553]/20" style={ICON_TILE_BG}>
-            <BookOpen className="h-6 w-6" />
-          </div>
-          <div className="space-y-1">
-            <h3 className="text-base font-bold text-zinc-900">{t.nothingHere}</h3>
-            <p className="text-sm text-zinc-500">
-              {vi ? "Không tìm thấy lớp học phù hợp với từ khóa hoặc bộ lọc." : "No classes found matching search or filter criteria."}
-            </p>
-          </div>
-          <Button onClick={openCreate} className={PRIMARY}>
-            {t.addClass}
-          </Button>
-        </div>
-      ) : view === "grid" ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {visible.map((c: any, i: number) => {
-            const color = classColor(c);
-            const cs = slots(c.id);
-            return (
-              <div key={c.id} className="dash-rise group relative" style={rise(120 + Math.min(i, 11) * 40)}>
-                <Spot
-                  tint={`color-mix(in srgb, ${color} 22%, transparent)`}
-                  className="flex h-full flex-col gap-5 overflow-hidden rounded-[28px] border p-5 pt-6 transition-shadow duration-200 group-hover:shadow-[0_2px_4px_rgba(59,21,83,0.05),0_22px_44px_-18px_rgba(59,21,83,0.3)]"
-                  style={{ background: wash(color, 6), borderColor: wash(color, 38) }}
+        ) : view === "grid" ? (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {visible.map((c: any, i: number) => {
+              const color = classColor(c);
+              return (
+                <article
+                  key={c.id}
+                  className={cn("cls-rise group relative flex flex-col gap-3.5 rounded-[22px] p-4 transition-colors hover:bg-[color:rgb(var(--d-tint))]", SOFT)}
+                  style={rise(160 + Math.min(i, 11) * 45)}
                 >
-                  <div className="absolute inset-x-0 top-0 h-1.5" style={{ background: color }} />
-                  <div
-                    aria-hidden
-                    className="pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full opacity-30 blur-3xl"
-                    style={{ background: color }}
-                  />
-                  <Link
-                    to={`/classes/${c.id}`}
-                    aria-label={`Xem lớp ${c.name}`}
-                    className={cn("absolute inset-0 z-10 rounded-[28px]", focusRing)}
-                  />
+                  <Link to={`/classes/${c.id}`} aria-label={`Xem lớp ${c.name}`} className={cn("absolute inset-0 z-10 rounded-[22px]", RING)} />
 
-                  <div className="relative flex items-start justify-between gap-3">
+                  <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl" style={solid(color)}>
-                        <BookOpen className="h-5 w-5" />
+                      <div className="grid h-16 w-16 shrink-0 place-items-center rounded-[20px]" style={solid(color)}>
+                        <BookOpen className="h-6 w-6" />
                       </div>
-                      <div className="min-w-0">
-                        <h3 className="truncate text-[15px] font-bold text-zinc-900">{c.name}</h3>
-                        <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-zinc-500">
-                          <span className="truncate">{c.subject}</span>
-                          {c.grade && <span className="shrink-0 rounded-full px-2 py-0.5 font-medium" style={{ background: wash(color, 18), color: deep(color) }}>{c.grade}</span>}
-                        </p>
+                      <div className="min-w-0 space-y-1.5">
+                        <h3 className={cn(DISPLAY, "break-words text-base font-extrabold leading-snug")}>{c.name}</h3>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {c.subject && <span className={cn(PILL, "bg-white text-slate-600")}>{c.subject}</span>}
+                          {c.grade && <span className={cn(PILL, "bg-white text-slate-600")}>{c.grade}</span>}
+                          {isOnline(c) && <span className={cn(PILL, "bg-sky-100 text-sky-700")}>Online</span>}
+                        </div>
                       </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-0.5">
+                    <div className="flex shrink-0 items-center">
                       {colorPicker(c)}
                       {rowMenu(c)}
                     </div>
                   </div>
 
-                  <div className="relative flex flex-wrap gap-1.5">
-                    {cs.length === 0 ? (
-                      <span className="text-xs text-zinc-400">Chưa xếp ca học</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {slots(c.id).length === 0 ? (
+                      <span className={cn(PILL, "bg-rose-50 py-1 text-rose-600 ring-1 ring-rose-200")}>Chưa xếp ca học</span>
                     ) : (
-                      cs.map((s: any) => (
-                        <span key={s.id} className={SLOT_CHIP} style={{ background: wash(color, 14), borderColor: wash(color, 45), color: deep(color) }}>
-                          <Clock className="h-3 w-3 opacity-60" />
-                          {t.days[s.day_of_week]} {s.start_time.slice(0, 5)}
-                        </span>
-                      ))
+                      slotChips(c, "bg-white")
                     )}
                   </div>
 
                   {linkOf(c) && (
-                    <div className="relative flex min-w-0 items-center gap-2 rounded-2xl bg-white/75 p-2.5 ring-1 ring-zinc-200/60">
+                    <div className="flex min-w-0 items-center gap-2">
                       {joinLink(c)}
-                      <span className="truncate text-xs text-zinc-400">{hostOf(linkOf(c))}</span>
+                      <span className="truncate text-xs text-slate-400">{hostOf(linkOf(c))}</span>
                     </div>
                   )}
 
-                  <div className="relative mt-auto flex items-center justify-between gap-3 border-t border-zinc-100 pt-4">
-                    <div className="flex items-center gap-2 text-sm font-medium text-zinc-700">
-                      <Users className="h-4 w-4 text-zinc-400" />
-                      <span className="tabular-nums">{studentCount(c.id)}</span> {t.students.toLowerCase()}
-                    </div>
-                    <div className="flex items-center gap-2">
+                  <div className="mt-auto flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-3 text-xs font-bold text-slate-700">
+                        <Users className="h-4 w-4 text-slate-400" />
+                        <span className="tabular-nums">{studentCount(c.id)}</span> {t.students.toLowerCase()}
+                      </span>
                       {(c.start_date || c.end_date) && (
-                        <span className="text-xs tabular-nums text-zinc-400">
+                        <span className="text-[11px] font-semibold tabular-nums text-slate-400">
                           {c.start_date && fmtDate(c.start_date)} {c.end_date && `– ${fmtDate(c.end_date)}`}
                         </span>
                       )}
-                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/80 text-zinc-400 ring-1 ring-zinc-200/70 transition-colors duration-200 group-hover:bg-[#3B1553] group-hover:text-[#FFB547] group-hover:ring-transparent">
-                        <ArrowUpRight className="h-4 w-4" />
-                      </span>
                     </div>
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-slate-400 transition-colors group-hover:bg-[color:rgb(var(--d-ink))] group-hover:text-white">
+                      <ArrowUpRight className="h-4 w-4" />
+                    </span>
                   </div>
-                </Spot>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className={cn(CARD, "dash-rise overflow-hidden")} style={rise(120)}>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[52rem] text-left text-sm">
-              <thead className="border-b border-zinc-100 bg-zinc-50/70 text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+            <table className="w-full min-w-[52rem] border-separate border-spacing-y-2 text-left text-sm">
+              <thead className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-slate-400">
                 <tr>
-                  <th className="px-6 py-3.5">{t.className}</th>
-                  <th className="px-4 py-3.5">{t.students}</th>
-                  <th className="px-4 py-3.5">{t.weeklySchedule}</th>
-                  <th className="px-4 py-3.5">Link học</th>
-                  <th className="px-6 py-3.5 text-right">Thao tác</th>
+                  <th className="px-4">{t.className}</th>
+                  <th className="px-4">{t.students}</th>
+                  <th className="px-4">{t.weeklySchedule}</th>
+                  <th className="px-4">Link học</th>
+                  <th className="px-4 text-right">Thao tác</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100">
-                {visible.map((c: any) => {
-                  const color = classColor(c);
-                  return (
-                    <tr key={c.id} className="transition-colors hover:bg-zinc-50/70">
-                      <td className="px-6 py-3">
-                        <Link to={`/classes/${c.id}`} className={cn("group flex items-center gap-3 rounded-lg", focusRing)}>
-                          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl" style={solid(color)}>
-                            <BookOpen className="h-4 w-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="truncate font-semibold text-zinc-900">{c.name}</p>
-                            <p className="text-xs text-zinc-500">
-                              {c.subject} {c.grade && `· ${c.grade}`}
-                            </p>
-                          </div>
-                        </Link>
-                      </td>
-                      <td className="px-4 py-3 font-semibold tabular-nums text-zinc-900">{studentCount(c.id)}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap gap-1.5">
-                          {slots(c.id).map((s: any) => (
-                            <span key={s.id} className={SLOT_CHIP} style={{ background: wash(color, 14), borderColor: wash(color, 45), color: deep(color) }}>
-                              {t.days[s.day_of_week]} {s.start_time.slice(0, 5)}
-                            </span>
-                          ))}
+              <tbody>
+                {visible.map((c: any) => (
+                  <tr key={c.id} className="[&>td]:bg-[#F4F5FC] [&>td]:px-4 [&>td]:py-3 hover:[&>td]:bg-[color:rgb(var(--d-tint))]">
+                    <td className="rounded-l-[22px]">
+                      <Link to={`/classes/${c.id}`} className={cn("flex items-center gap-3 rounded-2xl", RING)}>
+                        <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl" style={solid(classColor(c))}>
+                          <BookOpen className="h-4 w-4" />
                         </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        {linkOf(c) ? joinLink(c) : <span className="text-xs text-zinc-300">—</span>}
-                      </td>
-                      <td className="px-6 py-3">
-                        <div className="flex items-center justify-end gap-0.5">
-                          {colorPicker(c)}
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            aria-label="Sửa"
-                            onClick={() => {
-                              setEditing(c);
-                              setOpen(true);
-                            }}
-                            className={ICON_BTN}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button size="icon" variant="ghost" aria-label="Xóa" onClick={() => handleDelete(c.id)} className={cn(ICON_BTN, "hover:bg-rose-50 hover:text-rose-600")}>
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                        <div className="min-w-0">
+                          <p className={cn(DISPLAY, "truncate font-extrabold")}>{c.name}</p>
+                          <p className="text-xs text-slate-500">
+                            {c.subject} {c.grade && `· ${c.grade}`}
+                          </p>
                         </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+                      </Link>
+                    </td>
+                    <td className="font-extrabold tabular-nums">{studentCount(c.id)}</td>
+                    <td>
+                      <div className="flex flex-wrap gap-1.5">{slotChips(c, "bg-white")}</div>
+                    </td>
+                    <td>{linkOf(c) ? joinLink(c) : <span className="text-xs text-slate-300">—</span>}</td>
+                    <td className="rounded-r-[22px]">
+                      <div className="flex items-center justify-end gap-0.5">
+                        {colorPicker(c)}
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label="Sửa"
+                          onClick={() => {
+                            setEditing(c);
+                            setOpen(true);
+                          }}
+                          className={ICON_BTN}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        <Button size="icon" variant="ghost" aria-label="Xóa" onClick={() => handleDelete(c.id)} className={cn(ICON_BTN, "hover:bg-rose-50 hover:text-rose-600")}>
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        )}
+      </section>
 
       <ClassDialog open={open} onOpenChange={setOpen} cls={editing} />
     </div>

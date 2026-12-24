@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, Printer, Check, X, Plus, Eye, EyeOff, Image as ImageIcon, Sparkles, Receipt, Calendar, Pencil, Palette } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -273,6 +273,161 @@ function BankRow({ label, children }: { label: string; children: ReactNode }) {
     <div className="flex items-baseline justify-between gap-4 border-b border-slate-200/80 py-2 last:border-0">
       <dt className="shrink-0 text-sm text-slate-500">{label}</dt>
       <dd className="min-w-0 break-words text-right text-base font-semibold text-slate-900">{children}</dd>
+    </div>
+  );
+}
+
+/* ---------- Tờ hóa đơn (bản xem, in và lưu ảnh) ---------- */
+
+type BillSheetProps = {
+  billRef: Ref<HTMLDivElement>;
+  theme: Theme;
+  attendances: any[];
+  rowOv: Record<string, any>;
+  sessionFee: (a: any) => number;
+  count: number;
+  total: number;
+  paid: boolean;
+  teacherName: string;
+  teacherPhone: string;
+  studentName: string;
+  billNum: string;
+  issueDate: string;
+  period: string;
+  perSession: string;
+  footnote: string;
+  qrUrl: string | null;
+  profile: any;
+};
+
+// Tờ hóa đơn: số tiền ở trên cùng, buổi chưa ghi nhật ký thì xếp 2 cột cho gọn
+function BillSheet(p: BillSheetProps) {
+  const { theme } = p;
+  const rows = p.attendances.map((a, i) => {
+    const ev = a.schedule_events;
+    const ov = p.rowOv[a.id] || {};
+    const tests = parseTests(a[LOG.testName], a[LOG.testScore])
+      .map((t) => [t.name, t.score].filter(Boolean).join(": "))
+      .filter(Boolean)
+      .join("\n");
+    return {
+      id: a.id,
+      stt: ov.stt ?? `Buổi ${i + 1}`,
+      time: ov.time ?? timeRange(ev),
+      weekday: ov.weekday ?? weekdayLabel(ev?.event_date),
+      date: ov.date ?? dayMonth(ev?.event_date),
+      fee: p.sessionFee(a),
+      details: [
+        ["Nội dung", logVal(a, LOG.content)],
+        ["Bài tập về nhà", logVal(a, LOG.homework)],
+        ["Kiểm tra", tests],
+        ["Ghi chú", logVal(a, LOG.note)],
+      ].filter(([, v]) => v),
+    };
+  });
+  const compact = rows.every((r) => r.details.length === 0);
+  const info = [
+    ["Kỳ học", p.period],
+    ["Số buổi", `${p.count} buổi`],
+    ["Học phí mỗi buổi", p.perSession],
+  ].filter(([, v]) => v);
+
+  return (
+    <div className="bill-scroll overflow-x-auto pb-4">
+      <div ref={p.billRef} className="printable-bill-card w-full min-w-[640px] overflow-hidden rounded-[28px] bg-white text-slate-900">
+        <div className="flex items-stretch justify-between gap-6 p-8 text-white" style={{ background: theme.banner }}>
+          <div className="flex min-w-0 flex-col justify-between gap-4">
+            <div className="text-lg font-semibold">Hóa đơn học phí</div>
+            <div>
+              <div className="text-2xl font-extrabold leading-tight">{p.teacherName}</div>
+              <div className="text-base">{p.teacherPhone}</div>
+            </div>
+          </div>
+          <div className="shrink-0 rounded-3xl bg-white px-6 py-5 text-right" style={{ color: theme.dark }}>
+            <div className="text-base">Tổng học phí</div>
+            <div className="font-extrabold leading-tight tabular-nums" style={{ fontSize: "calc(40px * var(--bs, 1))" }}>
+              {formatVND(p.total)}
+            </div>
+            <span className={`mt-2 inline-block rounded-full px-3 py-1 text-base font-bold ${p.paid ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
+              {p.paid ? "Đã thanh toán" : "Chưa thanh toán"}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-end justify-between gap-3 px-8 pt-6">
+          <div>
+            <div className="text-base text-slate-500">Học sinh</div>
+            <div className="text-2xl font-extrabold">{p.studentName}</div>
+          </div>
+          <div className="text-right text-sm text-slate-500">
+            <div>Mã {p.billNum}</div>
+            <div>Ngày lập {p.issueDate}</div>
+          </div>
+        </div>
+
+        <div className="mx-8 mt-4 flex flex-wrap justify-between gap-4 rounded-3xl px-6 py-4" style={{ background: theme.soft }}>
+          {info.map(([label, value]) => (
+            <div key={label}>
+              <div className="text-sm text-slate-500">{label}</div>
+              <div className="text-lg font-bold tabular-nums">{value}</div>
+            </div>
+          ))}
+        </div>
+
+        {rows.length > 0 && (
+          <div className={`bill-table-wrap grid gap-3 px-8 py-6 ${compact ? "grid-cols-2" : "grid-cols-1"}`}>
+            {rows.map((r) => (
+              <div key={r.id} className="break-inside-avoid rounded-3xl border p-4" style={{ borderColor: theme.line }}>
+                <div className="flex items-center gap-4">
+                  <div className="shrink-0 rounded-2xl px-3 py-2 text-center" style={{ background: theme.soft, color: theme.dark }}>
+                    <div className="text-sm font-semibold">{r.weekday}</div>
+                    <div className="text-xl font-extrabold tabular-nums">{r.date}</div>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-lg font-bold">{r.stt}</div>
+                    {r.time && <div className="text-base tabular-nums text-slate-500">{r.time}</div>}
+                  </div>
+                  <div className="text-lg font-bold tabular-nums">{formatVND(r.fee)}</div>
+                </div>
+                {r.details.length > 0 && (
+                  <div className="mt-3 grid grid-cols-2 gap-3 border-t pt-3" style={{ borderColor: theme.line }}>
+                    {r.details.map(([label, value]) => (
+                      <div key={label}>
+                        <div className="text-sm font-semibold" style={{ color: theme.head }}>{label}</div>
+                        <div className="whitespace-pre-line text-lg leading-snug">{value}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!p.paid && p.qrUrl && (
+          <div className="bill-slip flex items-center gap-8 border-t-2 border-dashed px-8 py-6" style={{ borderColor: theme.line, background: theme.soft }}>
+            <img src={p.qrUrl} alt="VietQR" className="h-64 w-64 shrink-0 rounded-3xl bg-white p-2 object-contain" />
+            <div className="min-w-0 flex-1">
+              <div className="text-xl font-extrabold">Quét mã để chuyển khoản</div>
+              {[
+                ["Ngân hàng", p.profile?.bank_code],
+                ["Chủ tài khoản", p.profile?.bank_account_name],
+                ["Số tài khoản", p.profile?.bank_account_number],
+                ["Số tiền", formatVND(p.total)],
+              ].map(([label, value]) => (
+                <div key={label} className="flex justify-between gap-4 border-b py-2 text-lg last:border-0" style={{ borderColor: theme.line }}>
+                  <span className="text-slate-500">{label}</span>
+                  <span className="text-right font-bold">{value}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {!p.paid && !p.qrUrl && (
+          <div className="no-print px-8 pb-4 text-center text-sm text-slate-500">Thêm tài khoản ngân hàng trong Cài đặt để hiện mã QR.</div>
+        )}
+        {p.footnote && <p className="whitespace-pre-line px-8 py-5 text-center text-lg italic text-slate-500">{p.footnote}</p>}
+      </div>
     </div>
   );
 }
@@ -566,9 +721,11 @@ export default function StudentBill() {
     : (displayBill?.attendances?.length || 0);
   const billNum = `${safeStudentName}_${sessionsCount}BUOI`;
 
-  // Mã QR không gắn sẵn nội dung chuyển khoản: app ngân hàng sẽ tự điền nội dung mặc định của ngân hàng.
+  // Nội dung chuyển khoản trong mã QR dùng đúng mã hiển thị trên hoá đơn (billNum),
+  // không dùng displayBill.cycle_label vì nhãn đó chỉ là nhãn nội bộ (vd. "TEN_BuoiLe").
+  const qrContent = billNum;
   const qrUrl = displayBill && profile?.bank_code && profile?.bank_account_number
-    ? vietQRUrl(profile?.bank_code, profile?.bank_account_number, profile?.bank_account_name, billTotal, "")
+    ? vietQRUrl(profile?.bank_code, profile?.bank_account_number, profile?.bank_account_name, billTotal, qrContent)
     : null;
 
   const billAttendances: any[] = displayBill?.attendances || [];
@@ -1484,384 +1641,421 @@ export default function StudentBill() {
               )}
 
               {/* ===== PHIẾU NHẬT KÝ HỌC TẬP + HOÁ ĐƠN ===== */}
-              <div className="bill-scroll -mx-1 overflow-x-auto px-1 pb-4">
-                <div
-                  ref={billRef}
-                  className="printable-bill-card relative w-full min-w-[720px] overflow-hidden rounded-3xl border bg-white text-slate-900 shadow-xl"
-                  style={{ borderColor: theme.line }}
-                >
-                  {/* Dải màu mảnh trên cùng */}
-                  <div className="h-2 w-full" style={{ background: theme.banner }} />
-
-                  {/* Đầu hoá đơn: giáo viên bên trái, thông tin hoá đơn bên phải */}
+              {/* Đang sửa: bảng có ô nhập. Xem / in / lưu ảnh: tờ hóa đơn BillSheet */}
+              {editing ? (
+                <div className="bill-scroll -mx-1 overflow-x-auto px-1 pb-4">
                   <div
-                    className="flex flex-wrap items-center justify-between bill-head gap-x-8 gap-y-5 border-b px-8 py-6"
-                    style={{ borderColor: theme.line, background: `linear-gradient(180deg, ${theme.soft} 0%, #ffffff 100%)` }}
+                    ref={billRef}
+                    className="printable-bill-card relative w-full min-w-[720px] overflow-hidden rounded-3xl border bg-white text-slate-900 shadow-xl"
+                    style={{ borderColor: theme.line }}
                   >
-                    <div className="flex min-w-[240px] flex-1 items-center gap-4">
-                      <div
-                        className="bill-avatar grid h-16 w-16 shrink-0 place-items-center rounded-2xl text-2xl font-extrabold text-white shadow-md"
-                        style={{ background: theme.banner }}
-                      >
-                        {teacherInitial}
-                      </div>
-                      {editing ? (
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <Input
-                            type="text"
-                            aria-label="Tên giáo viên"
-                            className="no-print h-8 w-full max-w-[260px] border-slate-200 bg-white text-sm font-bold focus-visible:ring-1 focus-visible:ring-blue-400"
-                            value={teacherNameOv ?? profileTeacherName}
-                            placeholder="Tên giáo viên"
-                            onChange={(e) => onTeacherNameChange(e.target.value)}
-                            onBlur={onTeacherNameBlur}
-                          />
-                          <Input
-                            type="tel"
-                            inputMode="tel"
-                            aria-label="Số điện thoại giáo viên"
-                            className="no-print h-8 w-full max-w-[260px] border-slate-200 bg-white text-xs focus-visible:ring-1 focus-visible:ring-blue-400"
-                            value={teacherPhoneOv ?? profileTeacherPhone}
-                            placeholder="Số điện thoại"
-                            onChange={(e) => onTeacherPhoneChange(e.target.value)}
-                          />
-                          {teacherEdited && (
-                            <button
-                              type="button"
-                              onClick={resetTeacherInfo}
-                              className="no-print text-xs font-semibold text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline"
-                            >
-                              Dùng lại thông tin trong hồ sơ
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold tracking-[0.18em]" style={{ color: theme.head }}>
-                            HÓA ĐƠN HỌC PHÍ
-                          </div>
-                          <div className="mt-1 truncate text-2xl font-extrabold leading-tight text-slate-900">{teacherName}</div>
-                          <div className="mt-0.5 truncate text-base text-slate-500">{teacherPhone || "Giáo viên"}</div>
-                        </div>
-                      )}
-                    </div>
+                    {/* Dải màu mảnh trên cùng */}
+                    <div className="h-2 w-full" style={{ background: theme.banner }} />
 
-                    {/* Mã hoá đơn | Ngày lập | Trạng thái, gom trong một khung */}
+                    {/* Đầu hoá đơn: giáo viên bên trái, thông tin hoá đơn bên phải */}
                     <div
-                      className="flex shrink-0 items-stretch rounded-2xl border bg-white shadow-sm"
-                      style={{ borderColor: theme.line }}
+                      className="flex flex-wrap items-center justify-between bill-head gap-x-8 gap-y-5 border-b px-8 py-6"
+                      style={{ borderColor: theme.line, background: `linear-gradient(180deg, ${theme.soft} 0%, #ffffff 100%)` }}
                     >
-                      <div className="px-4 py-3">
-                        <div className="text-sm font-medium text-slate-500">{(t as any)?.billNo || "Mã hóa đơn"}</div>
-                        <div className="mt-0.5 break-all font-mono text-base font-bold text-slate-900">{billNum}</div>
-                      </div>
-                      <div className="w-px self-stretch" style={{ background: theme.line }} />
-                      <div className="px-4 py-3">
-                        <div className="text-sm font-medium text-slate-500">Ngày lập</div>
-                        <div className="mt-0.5 text-base font-semibold text-slate-800">{issueDate}</div>
-                      </div>
-                      <div className="w-px self-stretch" style={{ background: theme.line }} />
-                      <div className="flex items-center px-3">
-                        <span
-                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-bold ${
-                            billPaid ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"
-                          }`}
+                      <div className="flex min-w-[240px] flex-1 items-center gap-4">
+                        <div
+                          className="bill-avatar grid h-16 w-16 shrink-0 place-items-center rounded-2xl text-2xl font-extrabold text-white shadow-md"
+                          style={{ background: theme.banner }}
                         >
-                          <span className={`h-2 w-2 rounded-full ${billPaid ? "bg-emerald-500" : "bg-amber-500"}`} />
-                          {billPaid ? "Đã thanh toán" : "Chưa thanh toán"}
-                        </span>
+                          {teacherInitial}
+                        </div>
+                        {editing ? (
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <Input
+                              type="text"
+                              aria-label="Tên giáo viên"
+                              className="no-print h-8 w-full max-w-[260px] border-slate-200 bg-white text-sm font-bold focus-visible:ring-1 focus-visible:ring-blue-400"
+                              value={teacherNameOv ?? profileTeacherName}
+                              placeholder="Tên giáo viên"
+                              onChange={(e) => onTeacherNameChange(e.target.value)}
+                              onBlur={onTeacherNameBlur}
+                            />
+                            <Input
+                              type="tel"
+                              inputMode="tel"
+                              aria-label="Số điện thoại giáo viên"
+                              className="no-print h-8 w-full max-w-[260px] border-slate-200 bg-white text-xs focus-visible:ring-1 focus-visible:ring-blue-400"
+                              value={teacherPhoneOv ?? profileTeacherPhone}
+                              placeholder="Số điện thoại"
+                              onChange={(e) => onTeacherPhoneChange(e.target.value)}
+                            />
+                            {teacherEdited && (
+                              <button
+                                type="button"
+                                onClick={resetTeacherInfo}
+                                className="no-print text-xs font-semibold text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline"
+                              >
+                                Dùng lại thông tin trong hồ sơ
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold tracking-[0.18em]" style={{ color: theme.head }}>
+                              HÓA ĐƠN HỌC PHÍ
+                            </div>
+                            <div className="mt-1 truncate text-2xl font-extrabold leading-tight text-slate-900">{teacherName}</div>
+                            <div className="mt-0.5 truncate text-base text-slate-500">{teacherPhone || "Giáo viên"}</div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Mã hoá đơn | Ngày lập | Trạng thái, gom trong một khung */}
+                      <div
+                        className="flex shrink-0 items-stretch rounded-2xl border bg-white shadow-sm"
+                        style={{ borderColor: theme.line }}
+                      >
+                        <div className="px-4 py-3">
+                          <div className="text-sm font-medium text-slate-500">{(t as any)?.billNo || "Mã hóa đơn"}</div>
+                          <div className="mt-0.5 break-all font-mono text-base font-bold text-slate-900">{billNum}</div>
+                        </div>
+                        <div className="w-px self-stretch" style={{ background: theme.line }} />
+                        <div className="px-4 py-3">
+                          <div className="text-sm font-medium text-slate-500">Ngày lập</div>
+                          <div className="mt-0.5 text-base font-semibold text-slate-800">{issueDate}</div>
+                        </div>
+                        <div className="w-px self-stretch" style={{ background: theme.line }} />
+                        <div className="flex items-center px-3">
+                          <span
+                            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-bold ${
+                              billPaid ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"
+                            }`}
+                          >
+                            <span className={`h-2 w-2 rounded-full ${billPaid ? "bg-emerald-500" : "bg-amber-500"}`} />
+                            {billPaid ? "Đã thanh toán" : "Chưa thanh toán"}
+                          </span>
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Bảng nhật ký học tập: buổi, ngày, nội dung, BTVN, bài kiểm tra, ghi chú */}
-                  {displayBill.attendances?.length > 0 && showAtt && (
-                    <div className="bill-table-outer px-5 pt-5">
-                      <div className="bill-table-wrap overflow-hidden rounded-2xl border bg-white" style={{ borderColor: theme.line }}>
-                        <table className="w-full table-fixed border-collapse text-left text-lg text-slate-800">
-                          <colgroup>
-                            {logCols.map((c) => (
-                              <col key={c.key} style={{ width: `${((c.w / logColsTotal) * 100).toFixed(2)}%` }} />
-                            ))}
-                          </colgroup>
-                          <thead>
-                            <tr className="text-white" style={{ background: theme.head }}>
+                    {/* Bảng nhật ký học tập: buổi, ngày, nội dung, BTVN, bài kiểm tra, ghi chú */}
+                    {displayBill.attendances?.length > 0 && showAtt && (
+                      <div className="bill-table-outer px-5 pt-5">
+                        <div className="bill-table-wrap overflow-hidden rounded-2xl border bg-white" style={{ borderColor: theme.line }}>
+                          <table className="w-full table-fixed border-collapse text-left text-lg text-slate-800">
+                            <colgroup>
                               {logCols.map((c) => (
-                                <th key={c.key} className="px-2 py-4 text-center text-base font-bold tracking-wider">
-                                  {c.label}
-                                </th>
+                                <col key={c.key} style={{ width: `${((c.w / logColsTotal) * 100).toFixed(2)}%` }} />
                               ))}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {displayBill.attendances.map((a: any, i: number) => {
-                              const ev = a.schedule_events;
-                              const ov: RowOv = rowOv[a.id] || {};
-                              const fee = sessionFee(a);
-                              const feeDraftVal = feeDraft[a.id] ?? (a.fee_override == null ? "" : String(a.fee_override));
-                              const sttText = ov.stt ?? `Buổi ${i + 1}`;
-                              const timeText = ov.time ?? timeRange(ev);
-                              const weekdayText = ov.weekday ?? weekdayLabel(ev?.event_date);
-                              const dateText = ov.date ?? dayMonth(ev?.event_date);
-                              const contentText = logVal(a, LOG.content);
-                              const homeworkText = logVal(a, LOG.homework);
-                              const tests = storedTests(a); // các bài kiểm tra đã lưu (hiển thị)
-                              const editTests = editing ? testsOf(a) : []; // danh sách đang sửa
-                              const noteText = logVal(a, LOG.note);
-                              return (
-                                <tr
-                                  key={a.id}
-                                  className="break-inside-avoid border-b align-top last:border-0"
-                                  style={{ borderColor: theme.line, background: i % 2 === 1 ? theme.soft : undefined }}
-                                >
-                                  {/* STT: buổi thứ mấy, giờ học, học phí */}
-                                  <td className="px-3 py-4 text-center print:py-2">
-                                    {editing ? (
-                                      <div className="space-y-1">
-                                        {localInput(a, "stt", `Buổi ${i + 1}`, { placeholder: "Buổi", className: "h-7 text-center font-semibold" })}
-                                        {localInput(a, "time", timeRange(ev), { placeholder: "Giờ học", className: "h-7 text-center" })}
-                                        <Input
-                                          type="number"
-                                          aria-label="Học phí"
-                                          className={`h-7 ${CELL_INPUT} text-center`}
-                                          value={feeDraftVal}
-                                          placeholder={String(defaultFee(a))}
-                                          onChange={(e) => setFeeDraft((d) => ({ ...d, [a.id]: e.target.value }))}
-                                          onBlur={(e) => updateFee(a, e.target.value)}
-                                        />
-                                      </div>
-                                    ) : (
-                                      <>
-                                        <div className="text-xl font-semibold text-slate-800">{sttText}</div>
-                                        <div className="bill-meta mt-0.5 flex flex-col items-center text-base tabular-nums">
-                                          {timeText && <span className="whitespace-nowrap text-slate-500">{timeText}</span>}
-                                          <span className="whitespace-nowrap font-medium text-slate-600">{formatVND(fee)}</span>
-                                        </div>
-                                      </>
-                                    )}
-                                  </td>
-
-                                  {/* NGÀY: thứ + ngày/tháng */}
-                                  <td className="px-3 py-4 text-center print:py-2">
-                                    {editing ? (
-                                      <div className="space-y-1">
-                                        {localInput(a, "weekday", weekdayLabel(ev?.event_date), { placeholder: "Thứ", className: "h-7 text-center font-semibold" })}
-                                        {localInput(a, "date", dayMonth(ev?.event_date), { placeholder: "dd/mm", className: "h-7 text-center" })}
-                                      </div>
-                                    ) : (
-                                      <>
-                                        <div className="text-xl font-semibold text-slate-800">{weekdayText}</div>
-                                        <div className="mt-0.5 text-base tabular-nums text-slate-500">{dateText}</div>
-                                      </>
-                                    )}
-                                  </td>
-
-                                  {/* NỘI DUNG buổi học */}
-                                  <td className="px-3 py-4 print:py-2">
-                                    {editing ? (
-                                      logInput(a, LOG.content, { multiline: true, placeholder: "Nội dung buổi học...", className: "text-left" })
-                                    ) : contentText ? (
-                                      <div className="whitespace-pre-line leading-relaxed">{contentText}</div>
-                                    ) : (
-                                      <span className="text-slate-300">—</span>
-                                    )}
-                                  </td>
-
-                                  {/* BTVN: bài tập về nhà, dạng văn bản */}
-                                  <td className="px-3 py-4 print:py-2">
-                                    {editing ? (
-                                      logInput(a, LOG.homework, { multiline: true, placeholder: "Bài tập về nhà...", className: "text-left" })
-                                    ) : homeworkText ? (
-                                      <div className="whitespace-pre-line font-semibold leading-relaxed text-slate-900">{homeworkText}</div>
-                                    ) : (
-                                      <span className="text-slate-300">—</span>
-                                    )}
-                                  </td>
-
-                                  {/* KIỂM TRA: một buổi có thể có nhiều bài, mỗi bài gồm tên + điểm */}
-                                  {showTestCol && (
-                                    <td className="px-2 py-4 text-center print:py-2">
+                            </colgroup>
+                            <thead>
+                              <tr className="text-white" style={{ background: theme.head }}>
+                                {logCols.map((c) => (
+                                  <th key={c.key} className="px-2 py-4 text-center text-base font-bold tracking-wider">
+                                    {c.label}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {displayBill.attendances.map((a: any, i: number) => {
+                                const ev = a.schedule_events;
+                                const ov: RowOv = rowOv[a.id] || {};
+                                const fee = sessionFee(a);
+                                const feeDraftVal = feeDraft[a.id] ?? (a.fee_override == null ? "" : String(a.fee_override));
+                                const sttText = ov.stt ?? `Buổi ${i + 1}`;
+                                const timeText = ov.time ?? timeRange(ev);
+                                const weekdayText = ov.weekday ?? weekdayLabel(ev?.event_date);
+                                const dateText = ov.date ?? dayMonth(ev?.event_date);
+                                const contentText = logVal(a, LOG.content);
+                                const homeworkText = logVal(a, LOG.homework);
+                                const tests = storedTests(a); // các bài kiểm tra đã lưu (hiển thị)
+                                const editTests = editing ? testsOf(a) : []; // danh sách đang sửa
+                                const noteText = logVal(a, LOG.note);
+                                return (
+                                  <tr
+                                    key={a.id}
+                                    className="break-inside-avoid border-b align-top last:border-0"
+                                    style={{ borderColor: theme.line, background: i % 2 === 1 ? theme.soft : undefined }}
+                                  >
+                                    {/* STT: buổi thứ mấy, giờ học, học phí */}
+                                    <td className="px-3 py-4 text-center print:py-2">
                                       {editing ? (
-                                        <div className="space-y-1.5">
-                                          {editTests.map((tt, k) => (
-                                            <div key={k} className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
-                                              <Input
-                                                type="text"
-                                                aria-label={`Tên bài kiểm tra ${k + 1}`}
-                                                className={`h-7 ${CELL_INPUT} text-center`}
-                                                value={tt.name}
-                                                placeholder="Tên bài kiểm tra"
-                                                onChange={(e) => editTest(a, k, "name", e.target.value)}
-                                                onBlur={() => saveTests(a, editTests)}
-                                                ref={(el) => {
-                                                  // Dòng vừa bấm "Thêm bài" thì đưa con trỏ vào ngay
-                                                  if (el && testFocus.current === `${a.id}:${k}`) {
-                                                    testFocus.current = null;
-                                                    el.focus();
-                                                  }
-                                                }}
-                                              />
-                                              <div className="flex gap-1">
-                                                <Input
-                                                  type="text"
-                                                  inputMode="decimal"
-                                                  aria-label={`Điểm kiểm tra ${k + 1}`}
-                                                  className={`h-7 min-w-0 flex-1 ${CELL_INPUT} text-center font-semibold`}
-                                                  value={tt.score}
-                                                  placeholder="Điểm"
-                                                  onChange={(e) => editTest(a, k, "score", e.target.value)}
-                                                  onBlur={() => saveTests(a, editTests)}
-                                                />
-                                                <button
-                                                  type="button"
-                                                  aria-label={`Xóa bài kiểm tra ${k + 1}`}
-                                                  onClick={() => removeTest(a, k)}
-                                                  className={`no-print grid h-7 w-7 shrink-0 place-items-center rounded-md border border-slate-300 bg-white text-slate-400 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 ${
-                                                    editTests.length > 1 || !isBlankTest(tt) ? "" : "invisible"
-                                                  }`}
-                                                >
-                                                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                                                </button>
-                                              </div>
-                                            </div>
-                                          ))}
-                                          <button
-                                            type="button"
-                                            disabled={isBlankTest(editTests[editTests.length - 1])}
-                                            onClick={() => addTest(a)}
-                                            className="no-print flex h-7 w-full items-center justify-center gap-1 rounded-md border border-dashed border-slate-300 text-[11px] font-semibold text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                                          >
-                                            <Plus className="h-3 w-3" aria-hidden="true" /> Thêm bài
-                                          </button>
+                                        <div className="space-y-1">
+                                          {localInput(a, "stt", `Buổi ${i + 1}`, { placeholder: "Buổi", className: "h-7 text-center font-semibold" })}
+                                          {localInput(a, "time", timeRange(ev), { placeholder: "Giờ học", className: "h-7 text-center" })}
+                                          <Input
+                                            type="number"
+                                            aria-label="Học phí"
+                                            className={`h-7 ${CELL_INPUT} text-center`}
+                                            value={feeDraftVal}
+                                            placeholder={String(defaultFee(a))}
+                                            onChange={(e) => setFeeDraft((d) => ({ ...d, [a.id]: e.target.value }))}
+                                            onBlur={(e) => updateFee(a, e.target.value)}
+                                          />
                                         </div>
-                                      ) : tests.length > 0 ? (
-                                        <div className="flex flex-col items-center gap-3">
-                                          {tests.map((tt, k) => (
-                                            <div key={k} className="flex flex-col items-center gap-1.5">
-                                              {tt.name && <div className="font-semibold leading-snug text-slate-800">{tt.name}</div>}
-                                              {tt.score && <ScoreBadge score={tt.score} theme={theme} />}
-                                            </div>
-                                          ))}
+                                      ) : (
+                                        <>
+                                          <div className="text-xl font-semibold text-slate-800">{sttText}</div>
+                                          <div className="bill-meta mt-0.5 flex flex-col items-center text-base tabular-nums">
+                                            {timeText && <span className="whitespace-nowrap text-slate-500">{timeText}</span>}
+                                            <span className="whitespace-nowrap font-medium text-slate-600">{formatVND(fee)}</span>
+                                          </div>
+                                        </>
+                                      )}
+                                    </td>
+
+                                    {/* NGÀY: thứ + ngày/tháng */}
+                                    <td className="px-3 py-4 text-center print:py-2">
+                                      {editing ? (
+                                        <div className="space-y-1">
+                                          {localInput(a, "weekday", weekdayLabel(ev?.event_date), { placeholder: "Thứ", className: "h-7 text-center font-semibold" })}
+                                          {localInput(a, "date", dayMonth(ev?.event_date), { placeholder: "dd/mm", className: "h-7 text-center" })}
                                         </div>
+                                      ) : (
+                                        <>
+                                          <div className="text-xl font-semibold text-slate-800">{weekdayText}</div>
+                                          <div className="mt-0.5 text-base tabular-nums text-slate-500">{dateText}</div>
+                                        </>
+                                      )}
+                                    </td>
+
+                                    {/* NỘI DUNG buổi học */}
+                                    <td className="px-3 py-4 print:py-2">
+                                      {editing ? (
+                                        logInput(a, LOG.content, { multiline: true, placeholder: "Nội dung buổi học...", className: "text-left" })
+                                      ) : contentText ? (
+                                        <div className="whitespace-pre-line leading-relaxed">{contentText}</div>
                                       ) : (
                                         <span className="text-slate-300">—</span>
                                       )}
                                     </td>
-                                  )}
 
-                                  {/* GHI CHÚ */}
-                                  {showNoteCol && (
-                                    <td className="px-2 py-4 text-center text-slate-500 print:py-2">
+                                    {/* BTVN: bài tập về nhà, dạng văn bản */}
+                                    <td className="px-3 py-4 print:py-2">
                                       {editing ? (
-                                        logInput(a, LOG.note, { multiline: true, placeholder: "Ghi chú...", className: "text-left" })
-                                      ) : noteText ? (
-                                        <div className="whitespace-pre-line">{noteText}</div>
+                                        logInput(a, LOG.homework, { multiline: true, placeholder: "Bài tập về nhà...", className: "text-left" })
+                                      ) : homeworkText ? (
+                                        <div className="whitespace-pre-line font-semibold leading-relaxed text-slate-900">{homeworkText}</div>
                                       ) : (
-                                        "-"
+                                        <span className="text-slate-300">—</span>
                                       )}
                                     </td>
-                                  )}
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  )}
 
-                  {/* Kỳ thanh toán và tổng cộng */}
-                  <div className="flex flex-wrap items-end justify-between gap-x-8 bill-totals gap-y-4 px-6 pb-6 pt-5 print:pb-3 print:pt-3">
-                    <div className="grid grid-cols-2 gap-x-8 gap-y-3">
-                      <Field
-                        label={mode === "monthly" ? (t?.period || "Kỳ thanh toán") : ((t as any)?.billedSessions || "Số buổi tính phí")}
-                      >
-                        {mode === "monthly"
-                          ? (displayBill.period_start
-                              ? <span className="text-base">{fmtDate(displayBill.period_start)} – {fmtDate(displayBill.period_end)}</span>
-                              : displayBill.description)
-                          : `${displayBill.attendances?.length || 0} ${((t as any)?.sessionsCountUnit || "buổi")}`}
-                      </Field>
-                      <Field
-                        label={mode === "monthly" ? (t?.feePerMonth || "Học phí mỗi tháng") : ((t as any)?.feePerSession || "Học phí mỗi buổi")}
-                      >
-                        {mode === "monthly" ? formatVND(Number(student.fee_per_month)) : perSessionLabel}
-                      </Field>
-                    </div>
+                                    {/* KIỂM TRA: một buổi có thể có nhiều bài, mỗi bài gồm tên + điểm */}
+                                    {showTestCol && (
+                                      <td className="px-2 py-4 text-center print:py-2">
+                                        {editing ? (
+                                          <div className="space-y-1.5">
+                                            {editTests.map((tt, k) => (
+                                              <div key={k} className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+                                                <Input
+                                                  type="text"
+                                                  aria-label={`Tên bài kiểm tra ${k + 1}`}
+                                                  className={`h-7 ${CELL_INPUT} text-center`}
+                                                  value={tt.name}
+                                                  placeholder="Tên bài kiểm tra"
+                                                  onChange={(e) => editTest(a, k, "name", e.target.value)}
+                                                  onBlur={() => saveTests(a, editTests)}
+                                                  ref={(el) => {
+                                                    // Dòng vừa bấm "Thêm bài" thì đưa con trỏ vào ngay
+                                                    if (el && testFocus.current === `${a.id}:${k}`) {
+                                                      testFocus.current = null;
+                                                      el.focus();
+                                                    }
+                                                  }}
+                                                />
+                                                <div className="flex gap-1">
+                                                  <Input
+                                                    type="text"
+                                                    inputMode="decimal"
+                                                    aria-label={`Điểm kiểm tra ${k + 1}`}
+                                                    className={`h-7 min-w-0 flex-1 ${CELL_INPUT} text-center font-semibold`}
+                                                    value={tt.score}
+                                                    placeholder="Điểm"
+                                                    onChange={(e) => editTest(a, k, "score", e.target.value)}
+                                                    onBlur={() => saveTests(a, editTests)}
+                                                  />
+                                                  <button
+                                                    type="button"
+                                                    aria-label={`Xóa bài kiểm tra ${k + 1}`}
+                                                    onClick={() => removeTest(a, k)}
+                                                    className={`no-print grid h-7 w-7 shrink-0 place-items-center rounded-md border border-slate-300 bg-white text-slate-400 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 ${
+                                                      editTests.length > 1 || !isBlankTest(tt) ? "" : "invisible"
+                                                    }`}
+                                                  >
+                                                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                                  </button>
+                                                </div>
+                                              </div>
+                                            ))}
+                                            <button
+                                              type="button"
+                                              disabled={isBlankTest(editTests[editTests.length - 1])}
+                                              onClick={() => addTest(a)}
+                                              className="no-print flex h-7 w-full items-center justify-center gap-1 rounded-md border border-dashed border-slate-300 text-[11px] font-semibold text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                                            >
+                                              <Plus className="h-3 w-3" aria-hidden="true" /> Thêm bài
+                                            </button>
+                                          </div>
+                                        ) : tests.length > 0 ? (
+                                          <div className="flex flex-col items-center gap-3">
+                                            {tests.map((tt, k) => (
+                                              <div key={k} className="flex flex-col items-center gap-1.5">
+                                                {tt.name && <div className="font-semibold leading-snug text-slate-800">{tt.name}</div>}
+                                                {tt.score && <ScoreBadge score={tt.score} theme={theme} />}
+                                              </div>
+                                            ))}
+                                          </div>
+                                        ) : (
+                                          <span className="text-slate-300">—</span>
+                                        )}
+                                      </td>
+                                    )}
 
-                    <div className="w-96 max-w-full shrink-0">
-                      <div className="flex items-center justify-between py-1.5 text-base text-slate-500">
-                        <span>Số buổi tính phí</span>
-                        <span className="font-semibold tabular-nums text-slate-800">{sessionsCount} buổi</span>
+                                    {/* GHI CHÚ */}
+                                    {showNoteCol && (
+                                      <td className="px-2 py-4 text-center text-slate-500 print:py-2">
+                                        {editing ? (
+                                          logInput(a, LOG.note, { multiline: true, placeholder: "Ghi chú...", className: "text-left" })
+                                        ) : noteText ? (
+                                          <div className="whitespace-pre-line">{noteText}</div>
+                                        ) : (
+                                          "-"
+                                        )}
+                                      </td>
+                                    )}
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
-                      <div className="flex items-baseline justify-between gap-4 border-t-2 pt-3" style={{ borderColor: theme.head }}>
-                        <span className="text-lg font-bold text-slate-900">Tổng cộng</span>
-                        {/* Cỡ chữ tổng tiền (38px gốc) cũng nhân theo hệ số --bs của hoá đơn */}
-                        <span
-                          className="font-extrabold leading-none tracking-tight tabular-nums"
-                          style={{ color: theme.dark, fontSize: "calc(38px * var(--bs, 1))" }}
+                    )}
+
+                    {/* Kỳ thanh toán và tổng cộng */}
+                    <div className="flex flex-wrap items-end justify-between gap-x-8 bill-totals gap-y-4 px-6 pb-6 pt-5 print:pb-3 print:pt-3">
+                      <div className="grid grid-cols-2 gap-x-8 gap-y-3">
+                        <Field
+                          label={mode === "monthly" ? (t?.period || "Kỳ thanh toán") : ((t as any)?.billedSessions || "Số buổi tính phí")}
                         >
-                          {formatVND(billTotal)}
-                        </span>
+                          {mode === "monthly"
+                            ? (displayBill.period_start
+                                ? <span className="text-base">{fmtDate(displayBill.period_start)} – {fmtDate(displayBill.period_end)}</span>
+                                : displayBill.description)
+                            : `${displayBill.attendances?.length || 0} ${((t as any)?.sessionsCountUnit || "buổi")}`}
+                        </Field>
+                        <Field
+                          label={mode === "monthly" ? (t?.feePerMonth || "Học phí mỗi tháng") : ((t as any)?.feePerSession || "Học phí mỗi buổi")}
+                        >
+                          {mode === "monthly" ? formatVND(Number(student.fee_per_month)) : perSessionLabel}
+                        </Field>
                       </div>
-                    </div>
-                  </div>
 
-                  {footnote && (
-                    <p className="bill-footnote whitespace-pre-line px-6 pb-6 text-center text-base italic text-slate-500 print:pb-3">{footnote}</p>
-                  )}
-
-                  {/* Phiếu thanh toán: cắt rời theo đường đứt nét */}
-                  {qrUrl ? (
-                    <div className="bill-slip">
-                      <div className="relative">
-                        <div className="absolute -left-3 -top-3 h-6 w-6 rounded-full border bg-background" style={{ borderColor: theme.line }} />
-                        <div className="absolute -right-3 -top-3 h-6 w-6 rounded-full border bg-background" style={{ borderColor: theme.line }} />
-                        <div className="mx-6 border-t-2 border-dashed border-slate-300" />
-                      </div>
-                      <div className="bill-slip-body px-8 pb-8 pt-7 print:pb-4 print:pt-4" style={{ background: theme.soft }}>
-                        <div className="flex flex-row items-start gap-8">
-                          <div className="shrink-0 text-center">
-                            <img
-                              src={qrUrl}
-                              alt="VietQR"
-                              className="bill-qr h-80 w-80 rounded-2xl border border-slate-200 bg-white p-2 object-contain"
-                            />
-                            <div className="mt-2 text-sm text-slate-500">Quét bằng app ngân hàng</div>
-                          </div>
-                          <div className="w-full min-w-0 flex-1">
-                            <div className="text-xl font-bold text-slate-900">
-                              {(t as any)?.scanToPayShort || "Thanh toán qua chuyển khoản"}
-                            </div>
-                            <p className="mt-1 text-sm leading-relaxed text-slate-500">
-                              {(t as any)?.scanQrInstr || "Mở ứng dụng ngân hàng, quét mã QR và kiểm tra số tiền trước khi chuyển khoản."}
-                            </p>
-                            <dl className="mt-3">
-                              {profile?.bank_code && <BankRow label="Ngân hàng">{profile.bank_code}</BankRow>}
-                              {profile?.bank_account_name && <BankRow label="Chủ tài khoản">{profile.bank_account_name}</BankRow>}
-                              {profile?.bank_account_number && (
-                                <BankRow label="Số tài khoản">
-                                  <span className="font-mono tabular-nums">{profile.bank_account_number}</span>
-                                </BankRow>
-                              )}
-                              <BankRow label="Số tiền">
-                                <span className="tabular-nums">{formatVND(billTotal)}</span>
-                              </BankRow>
-                            </dl>
-                          </div>
+                      <div className="w-96 max-w-full shrink-0">
+                        <div className="flex items-center justify-between py-1.5 text-base text-slate-500">
+                          <span>Số buổi tính phí</span>
+                          <span className="font-semibold tabular-nums text-slate-800">{sessionsCount} buổi</span>
+                        </div>
+                        <div className="flex items-baseline justify-between gap-4 border-t-2 pt-3" style={{ borderColor: theme.head }}>
+                          <span className="text-lg font-bold text-slate-900">Tổng cộng</span>
+                          {/* Cỡ chữ tổng tiền (38px gốc) cũng nhân theo hệ số --bs của hoá đơn */}
+                          <span
+                            className="font-extrabold leading-none tracking-tight tabular-nums"
+                            style={{ color: theme.dark, fontSize: "calc(38px * var(--bs, 1))" }}
+                          >
+                            {formatVND(billTotal)}
+                          </span>
                         </div>
                       </div>
                     </div>
-                  ) : (
-                    <div className="no-print border-t border-dashed border-slate-300 px-8 py-4 text-center text-xs text-slate-500" style={{ background: theme.soft }}>
-                      {t?.vietQR || "VietQR"}:{" "}
-                      <Link to="/settings" className="font-medium text-blue-600 underline">
-                        {t?.settings || "Thiết lập"}
-                      </Link>
-                    </div>
-                  )}
+
+                    {footnote && (
+                      <p className="bill-footnote whitespace-pre-line px-6 pb-6 text-center text-base italic text-slate-500 print:pb-3">{footnote}</p>
+                    )}
+
+                    {/* Phiếu thanh toán: cắt rời theo đường đứt nét */}
+                    {qrUrl ? (
+                      <div className="bill-slip">
+                        <div className="relative">
+                          <div className="absolute -left-3 -top-3 h-6 w-6 rounded-full border bg-background" style={{ borderColor: theme.line }} />
+                          <div className="absolute -right-3 -top-3 h-6 w-6 rounded-full border bg-background" style={{ borderColor: theme.line }} />
+                          <div className="mx-6 border-t-2 border-dashed border-slate-300" />
+                        </div>
+                        <div className="bill-slip-body px-8 pb-8 pt-7 print:pb-4 print:pt-4" style={{ background: theme.soft }}>
+                          <div className="flex flex-row items-start gap-8">
+                            <div className="shrink-0 text-center">
+                              <img
+                                src={qrUrl}
+                                alt="VietQR"
+                                className="bill-qr h-80 w-80 rounded-2xl border border-slate-200 bg-white p-2 object-contain"
+                              />
+                              <div className="mt-2 text-sm text-slate-500">Quét bằng app ngân hàng</div>
+                            </div>
+                            <div className="w-full min-w-0 flex-1">
+                              <div className="text-xl font-bold text-slate-900">
+                                {(t as any)?.scanToPayShort || "Thanh toán qua chuyển khoản"}
+                              </div>
+                              <p className="mt-1 text-sm leading-relaxed text-slate-500">
+                                {(t as any)?.scanQrInstr || "Mở ứng dụng ngân hàng, quét mã QR và giữ nguyên nội dung chuyển khoản."}
+                              </p>
+                              <dl className="mt-3">
+                                {profile?.bank_code && <BankRow label="Ngân hàng">{profile.bank_code}</BankRow>}
+                                {profile?.bank_account_name && <BankRow label="Chủ tài khoản">{profile.bank_account_name}</BankRow>}
+                                {profile?.bank_account_number && (
+                                  <BankRow label="Số tài khoản">
+                                    <span className="font-mono tabular-nums">{profile.bank_account_number}</span>
+                                  </BankRow>
+                                )}
+                                <BankRow label="Số tiền">
+                                  <span className="tabular-nums">{formatVND(billTotal)}</span>
+                                </BankRow>
+                                <BankRow label="Nội dung">
+                                  <span
+                                    className="inline-block rounded-md px-2 py-0.5 font-mono text-base font-bold"
+                                    style={{ background: "#FFB54733", color: theme.dark }}
+                                  >
+                                    {billNum}
+                                  </span>
+                                </BankRow>
+                              </dl>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="no-print border-t border-dashed border-slate-300 px-8 py-4 text-center text-xs text-slate-500" style={{ background: theme.soft }}>
+                        {t?.vietQR || "VietQR"}:{" "}
+                        <Link to="/settings" className="font-medium text-blue-600 underline">
+                          {t?.settings || "Thiết lập"}
+                        </Link>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <BillSheet
+                  billRef={billRef}
+                  theme={theme}
+                  attendances={showAtt ? billAttendances : []}
+                  rowOv={rowOv}
+                  sessionFee={sessionFee}
+                  count={sessionsCount}
+                  total={billTotal}
+                  paid={billPaid}
+                  teacherName={teacherName}
+                  teacherPhone={teacherPhone}
+                  studentName={student.name}
+                  billNum={billNum}
+                  issueDate={issueDate}
+                  period={
+                    mode === "monthly" && displayBill.period_start
+                      ? `${fmtDate(displayBill.period_start)} – ${fmtDate(displayBill.period_end)}`
+                      : ""
+                  }
+                  perSession={perSessionLabel}
+                  footnote={footnote}
+                  qrUrl={qrUrl}
+                  profile={profile}
+                />
+              )}
+
               {/* Phần dưới hoá đơn (không in, không vào ảnh) */}
               <div className="no-print space-y-3">
                 <div className="flex justify-end">
