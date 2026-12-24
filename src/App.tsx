@@ -34,6 +34,7 @@ import ClassDocViewer from "./pages/ClassDocViewer";
 import LessonDetail from "./pages/LessonDetail";
 import StudentLessonView from "./pages/StudentLessonView";
 import TeacherShell from "@/components/TeacherShell";
+import DashTheme from "@/components/DashTheme";
 // CẤU HÌNH TẮT TỰ ĐỘNG RELOAD KHI ĐỔI TAB
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -62,9 +63,10 @@ const App = () => (
               <Route path="/" element={<RoleHome />} />
               <Route path="/teacher" element={<Dashboard />} />
               <Route path="/students" element={<Students />} />
-              <Route path="/students/:id" element={<StudentDetail />} />
-              <Route path="/students/:id/bill" element={<StudentBill />} />
-              <Route path="/nhat-ky-hoc-tap" element={<LearningLog />} />
+              <Route path="/students/:id" element={<DashTheme page="detail"><StudentDetail /></DashTheme>} />
+
+              <Route path="/students/:id/bill" element={<DashTheme page="bill"><StudentBill /></DashTheme>} />
+              <Route path="/nhat-ky-hoc-tap" element={<DashTheme page="log"><LearningLog /></DashTheme>} />
               <Route path="/classes" element={<Classes />} />
               <Route path="/classes/:id" element={<ClassDetail />} />
               <Route path="/classes/:classId/members/:userId" element={<ClassMemberDetail />} />

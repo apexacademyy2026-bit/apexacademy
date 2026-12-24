@@ -30,16 +30,16 @@ import {
   type TestItem,
 } from "@/lib/Learningtests";
 
-/* Design tokens: mực navy #0B1B3A · nền trắng · viền zinc mảnh.
+/* Design tokens: mực navy rgb(var(--pg)) · nền trắng · viền zinc mảnh.
    Màu của học sinh đang chọn là điểm nhấn duy nhất: vạch màu trên khung tiêu đề, avatar đặc, ô ngày đặc, đường nối các buổi. */
 const FONT = "font-['Be_Vietnam_Pro',sans-serif]";
 const CARD = "rounded-2xl border border-zinc-200 bg-white";
 const FIELD =
-  "rounded-xl border-zinc-200 bg-white text-sm shadow-none placeholder:text-zinc-400 focus-visible:border-[#0B1B3A] focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/10";
+  "rounded-xl border-zinc-200 bg-white text-sm shadow-none placeholder:text-zinc-400 focus-visible:border-[color:rgb(var(--pg)/1)] focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--pg)/0.1)]";
 const SEG = "inline-flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full bg-zinc-100 p-1";
 const segBtn = (active: boolean) =>
   cn(
-    "h-8 shrink-0 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/30",
+    "h-8 shrink-0 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--pg)/0.3)]",
     active ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-900"
   );
 const GAP = 20; // px, khoảng cách giữa các mục trên dòng thời gian (= gap-5)
@@ -50,7 +50,7 @@ const inkOn = (c: string) => {
   if (!m) return "#ffffff";
   const n = parseInt(m[1], 16);
   const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-  return lum > 170 ? "#0B1B3A" : "#ffffff";
+  return lum > 170 ? "rgb(var(--pg))" : "#ffffff";
 };
 // Ô màu đặc, có quầng sáng cùng màu để nổi bật
 const solid = (c: string): CSSProperties => ({
@@ -133,7 +133,7 @@ function Rail({ color, anchor, first, last }: { color: string; anchor: number; f
   );
 }
 
-export default function LearningLog() {
+function LearningLogBase() {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState("");
@@ -461,7 +461,7 @@ export default function LearningLog() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => pickStudent(s.id)}
-                    className={`flex w-60 shrink-0 items-center gap-3 rounded-xl p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/40 xl:w-full ${
+                    className={`flex w-60 shrink-0 items-center gap-3 rounded-xl p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--pg)/0.4)] xl:w-full ${
                       active ? "" : "hover:bg-zinc-50"
                     }`}
                     style={active ? { background: wash(color, 12), boxShadow: `inset 0 0 0 1.5px ${color}` } : undefined}
@@ -695,7 +695,7 @@ export default function LearningLog() {
                                         type="button"
                                         aria-label={`Xóa bài kiểm tra ${i + 1}`}
                                         onClick={() => removeTest(a, i)}
-                                        className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-zinc-200 text-zinc-400 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/30 ${
+                                        className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-zinc-200 text-zinc-400 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--pg)/0.3)] ${
                                           tests.length > 1 || !isBlankTest(t) ? "" : "invisible"
                                         }`}
                                       >
@@ -707,7 +707,7 @@ export default function LearningLog() {
                                     type="button"
                                     disabled={lastTestBlank}
                                     onClick={() => addTest(a)}
-                                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-dashed border-zinc-300 px-3 text-xs font-medium text-zinc-600 transition-colors hover:border-zinc-400 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/30 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-dashed border-zinc-300 px-3 text-xs font-medium text-zinc-600 transition-colors hover:border-zinc-400 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--pg)/0.3)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
                                   >
                                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                                     Thêm bài kiểm tra
@@ -741,6 +741,49 @@ export default function LearningLog() {
           )}
         </section>
       </div>
+    </div>
+  );
+}
+
+// Giao diện đồng bộ với Dashboard (lấy đúng màu đã chọn ở Dashboard)
+function themeCss() {
+  let hex = "#5B4BDB";
+  try {
+    const v = JSON.parse(window.localStorage.getItem("dashboard-brand-color") || "null");
+    if (/^#[0-9a-f]{6}$/i.test(v?.c)) hex = v.c;
+  } catch { /* dùng màu mặc định */ }
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (h * 60 + 360) % 360;
+  const l0 = (max + min) / 2;
+  const s0 = d ? d / (1 - Math.abs(2 * l0 - 1)) : 0;
+  const s = s0 < 0.08 ? s0 : Math.min(0.9, Math.max(0.58, s0));
+  const l = Math.min(0.46, Math.max(0.28, l0));
+  const rgb = (li: number) => [0, 8, 4].map((n) => {
+    const k = (n + h / 30) % 12;
+    return Math.round(255 * (li - s * Math.min(li, 1 - li) * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  }).join(" ");
+  return `@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&display=swap');
+:root{--pg:${rgb(l)};--pg-deep:${rgb(l - 0.07)}}
+.pg-theme{font-family:'Be Vietnam Pro',sans-serif;color:#1c1b33}
+.pg-theme>div{background:transparent!important;max-width:1600px!important}
+.pg-theme h1,.pg-theme h2,.pg-theme h3{font-family:'Bricolage Grotesque',sans-serif}
+.pg-theme h1{font-size:clamp(30px,4vw,52px)!important;letter-spacing:-.025em}
+.pg-theme h1 .bg-clip-text{background:none;color:inherit}
+.pg-theme [class*="dash-aurora"],.pg-theme .dash-spot-glow,.pg-theme .dash-spot [class*="blur-3xl"]{display:none!important}
+.pg-theme [class*="shadow-"]:not(:focus-visible){box-shadow:none!important}
+.pg-theme [class*="rounded-[2"],.pg-theme [class*="rounded-[3"]{border-radius:28px!important}
+.pg-theme section.bg-white{border-color:transparent}
+.pg-theme button.rounded-xl,.pg-theme input{border-radius:999px}`;
+}
+
+export default function LearningLog(props: any) {
+  return (
+    <div className="pg-theme">
+      <style>{themeCss()}</style>
+      <LearningLogBase {...props} />
     </div>
   );
 }
