@@ -59,25 +59,23 @@ import { EMPTY_TEST, cleanTests, isBlankTest, parseTests, serializeTests, withSp
 
 /* ================= MÀU CHỦ ĐẠO: ĐỔI Ở ĐÂY HOẶC NGAY TRÊN GIAO DIỆN =================
    Cách 1 - trong code: sửa DEFAULT_BRAND bên dưới thành mã màu bạn thích,
-            ví dụ "#14B8A6" (bạc hà), "#A855F7" (tím khoai môn), "#F97316" (cam đào).
-            Chỉ cần MỘT màu: nền phần chào pastel, nút, quầng sáng, biểu đồ, viền thẻ... đều tự tính theo màu đó,
+            ví dụ "#70923F" (olive), "#147D75" (deep teal), "#C2684E" (terracotta).
+            Màu nhấn được dùng cho thao tác chính, trạng thái đang chọn và biểu đồ,
             và nút / ô nhấn tự đậm bớt nếu màu quá sáng để chữ trắng luôn đọc rõ.
    Cách 2 - trên giao diện: bấm "Màu chủ đạo" ở phần chào, chọn màu có sẵn hoặc nhập / chọn bất kỳ màu nào.
             Màu đã chọn được nhớ trên trình duyệt này. Nếu sau đó bạn sửa DEFAULT_BRAND thì màu mặc định mới
             sẽ được dùng (màu đã chọn trước đó tự bỏ qua). */
-const DEFAULT_BRAND = "#EC4899";
+const DEFAULT_BRAND = "#5B4BDB";
 const BRAND_STORAGE_KEY = "dashboard-brand-color";
 const BRAND_PRESETS: { hex: string; vi: string; en: string }[] = [
-  { hex: "#EC4899", vi: "Dâu sữa", en: "Strawberry" },
-  { hex: "#A855F7", vi: "Tím khoai môn", en: "Taro" },
-  { hex: "#F43F5E", vi: "Cherry", en: "Cherry" },
-  { hex: "#F97316", vi: "Cam đào", en: "Peach" },
-  { hex: "#14B8A6", vi: "Bạc hà", en: "Mint" },
-  { hex: "#22C55E", vi: "Matcha", en: "Matcha" },
-  { hex: "#0EA5E9", vi: "Xanh trời", en: "Sky" },
-  { hex: "#6366F1", vi: "Việt quất", en: "Blueberry" },
-  { hex: "#8B5E3C", vi: "Cacao", en: "Cocoa" },
-  { hex: "#52525B", vi: "Khói", en: "Smoke" },
+  { hex: "#70923F", vi: "Olive", en: "Olive" },
+  { hex: "#147D75", vi: "Deep teal", en: "Deep teal" },
+  { hex: "#5B4BDB", vi: "Indigo", en: "Indigo" },
+  { hex: "#C2684E", vi: "Terracotta", en: "Terracotta" },
+  { hex: "#C08A2D", vi: "Amber", en: "Amber" },
+  { hex: "#536477", vi: "Slate", en: "Slate" },
+  { hex: "#B65D77", vi: "Rosewood", en: "Rosewood" },
+  { hex: "#323C35", vi: "Graphite", en: "Graphite" },
 ];
 
 type RGB = [number, number, number];
@@ -122,37 +120,36 @@ const channelLum = (c: number) => {
 const contrastWithWhite = ([r, g, b]: RGB) => 1.05 / (0.2126 * channelLum(r) + 0.7152 * channelLum(g) + 0.0722 * channelLum(b) + 0.05);
 const rgbVar = (c: RGB) => c.join(" ");
 
-// Từ MỘT màu gốc, tính ra cả bảng màu pastel của trang (dạng "r g b" để dùng với rgb(var(--d-...) / độ mờ))
-//  - ink: màu đậm cho nút, ô đang chọn (luôn đủ tương phản với chữ trắng)
-//  - deep / mute / faint: ba cấp màu chữ ngả theo màu chủ đạo (thay cho xám trung tính)
-//  - line / soft / soft2 / tint: viền, nền nhạt, nền ô icon (pastel)
-//  - hero-a/b/c: ba màu nền pastel của phần chào; glow-a/c: hai quầng sáng
+// Từ một màu nhấn, tạo các biến màu cho nút, trạng thái, biểu đồ và bề mặt phụ.
+// Các màu chữ, đường viền và nền nội dung chính giữ trung tính để ưu tiên khả năng đọc.
 const buildPalette = (hex: string): Record<string, string> => {
-  const base = normalizeHex(hex) ?? "#EC4899";
+  const base = normalizeHex(hex) ?? "#70923F";
   const [h, s0, l0] = rgbToHsl(hexToRgb(base));
-  const neutral = s0 < 0.08; // xám / đen / trắng: giữ trung tính, không ép ra màu
-  const s = neutral ? s0 : Math.min(0.92, Math.max(0.55, s0));
-  let l = Math.min(0.5, Math.max(0.26, l0));
-  while (l > 0.14 && contrastWithWhite(hslToRgb(h, s, l)) < 5.2) l -= 0.01;
-  const tone = (hue: number, sat: number, lum: number) => rgbVar(hslToRgb(hue, neutral ? s0 : sat, lum));
+  const neutral = s0 < 0.08;
+  const sat = neutral ? s0 : Math.min(0.9, Math.max(0.58, s0));
+  let inkLightness = Math.min(0.48, Math.max(0.28, l0));
+  while (inkLightness > 0.14 && contrastWithWhite(hslToRgb(h, sat, inkLightness)) < 4.8) inkLightness -= 0.01;
+  const tone = (hue: number, saturation: number, lightness: number) =>
+    rgbVar(hslToRgb(hue, neutral ? s0 : saturation, lightness));
+
   return {
-    ink: tone(h, s, l),
-    "ink-hover": tone(h, s, Math.max(0.1, l - 0.06)),
-    "tile-end": tone(h + 12, s, Math.min(0.7, l + 0.14)),
-    deep: tone(h, Math.min(s, 0.55), 0.2),
-    mute: tone(h, Math.min(s, 0.2), 0.4),
-    faint: tone(h, Math.min(s, 0.18), 0.56),
-    line: tone(h, Math.min(s, 0.75), 0.9),
-    soft: tone(h, Math.min(s, 0.9), 0.975),
-    soft2: tone(h, Math.min(s, 0.85), 0.94),
-    tint: tone(h, 0.9, 0.93),
-    "hero-a": tone(h, 0.95, 0.92),
-    "hero-b": tone(h + 28, 0.95, 0.9),
-    "hero-c": tone(h - 40, 0.9, 0.91),
-    bright: tone(h, Math.min(0.95, s + 0.05), 0.64),
-    accent: tone(h, Math.min(0.85, Math.max(0.5, s)), 0.5),
-    "glow-a": tone(h + 12, 0.95, 0.74),
-    "glow-c": tone(h - 35, 0.9, 0.76),
+    ink: tone(h, sat, inkLightness),
+    "ink-hover": tone(h, sat, Math.max(0.12, inkLightness - 0.07)),
+    "tile-end": tone(h + 14, sat, Math.min(0.62, inkLightness + 0.18)),
+    deep: "15 23 42",
+    mute: "71 85 105",
+    faint: "148 163 184",
+    line: "226 232 240",
+    soft: "248 250 252",
+    soft2: "241 245 249",
+    tint: tone(h, 0.62, 0.96),
+    "hero-a": tone(h, 0.62, 0.955),
+    "hero-b": tone(h + 28, 0.5, 0.965),
+    "hero-c": tone(h - 28, 0.48, 0.96),
+    bright: tone(h, Math.min(0.9, sat + 0.04), 0.64),
+    accent: tone(h, Math.min(0.86, Math.max(0.52, sat)), 0.52),
+    "glow-a": tone(h + 12, 0.72, 0.82),
+    "glow-c": tone(h - 34, 0.68, 0.84),
   };
 };
 const paletteCss = (p: Record<string, string>) =>
@@ -592,27 +589,14 @@ const computeTuitionUntil = (o: {
   return result;
 };
 
-/* ---------------- KIỂU GIAO DIỆN DÙNG CHUNG ----------------
-   Ngôn ngữ thiết kế "Kẹo ngọt" (Candy Pop Soft):
-   - Mọi thẻ là khối bo tròn lớn, viền dày màu pastel và một "gờ" đặc phía dưới như miếng sticker / đất nặn;
-     bấm vào thì lún xuống, rê chuột thì nảy lên nhẹ (đường cong lò xo).
-   - Phần chào là nền pastel ba màu (suy ra từ màu chủ đạo) với các quầng sáng trôi chậm, sao và bong bóng bay nhẹ.
-     Chữ đậm màu mận / tối ngả theo màu chủ đạo, riêng tên có chữ gradient chạy.
-   - Khối nhấn mạnh (học phí dự kiến, kết quả tính học phí, thanh lưu nổi) là kẹo màu đặc (màu chủ đạo đậm) chữ trắng.
-   - Font: Baloo 2 cho tiêu đề và số lớn (tròn, dễ thương, có tiếng Việt), Nunito cho chữ thường.
-   - Chuyển động tắt hết khi người dùng bật "giảm chuyển động".
-   Bảng màu: màu chủ đạo (DEFAULT_BRAND, đổi được ngay trên giao diện) · nắng vàng #FFC145 cố định · các màu pastel còn lại tự tính.
-   Đỏ chỉ dành cho khoản chưa thu từ kỳ trước, xanh lục chỉ dành cho trạng thái đã thu / có mặt / đang diễn ra.
-   Mọi chữ nằm trong thẻ trắng đặc hoặc khối pastel / kẹo đặc nên đọc rõ dù hình nền toàn ứng dụng là gì. */
-const FONT = "font-['Nunito',sans-serif]";
-// Tiêu đề và số lớn
-const DISPLAY = "font-['Baloo_2','Nunito',sans-serif]";
-// Nắng vàng: màu nhấn cố định (icon trên nền kẹo, nút "Vào lớp", ngôi sao)
-const SUN = "#FFC145";
-// Đường cong lò xo cho hiệu ứng nảy
-const SPRING = "ease-[cubic-bezier(.34,1.56,.64,1)]";
+/* ---------------- DESIGN SYSTEM: MODERN EDUCATION WORKSPACE ----------------
+   Bố cục dạng workspace: nền giấy trung tính, typography phân cấp, bảng làm việc,
+   lịch compact và các vùng dữ liệu có trọng tâm. Các hàm nghiệp vụ không phụ thuộc phần này. */
+const FONT = "font-['Be_Vietnam_Pro',sans-serif]";
+const DISPLAY = "font-['Bricolage_Grotesque',sans-serif]";
+const SUN = "#F59E0B";
+const SPRING = "ease-out";
 
-// Màu chữ / viền / nền ngả theo màu chủ đạo (xem buildPalette)
 const T_DEEP = "text-[color:rgb(var(--d-deep))]";
 const T_MUTE = "text-[color:rgb(var(--d-mute))]";
 const T_FAINT = "text-[color:rgb(var(--d-faint))]";
@@ -623,111 +607,125 @@ const BG_SOFT2 = "bg-[color:rgb(var(--d-soft2))]";
 const BG_INK = "bg-[color:rgb(var(--d-ink))]";
 
 const LOG_FIELD =
-  "rounded-2xl border-2 border-[color:rgb(var(--d-line))] bg-white text-sm font-semibold text-[color:rgb(var(--d-deep))] shadow-none placeholder:font-medium placeholder:text-[color:rgb(var(--d-faint))] focus-visible:border-[color:rgb(var(--d-ink))] focus-visible:ring-4 focus-visible:ring-offset-0 focus-visible:ring-[color:rgb(var(--d-ink)/0.12)]";
+  "rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-800 shadow-none placeholder:font-normal placeholder:text-slate-400 focus-visible:border-[color:rgb(var(--d-ink))] focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.12)]";
 
 function LogLabel({ icon: Icon, text }: { icon: any; text: string }) {
   return (
-    <div className={cn("mb-1.5 flex items-center gap-1.5 text-xs font-extrabold", T_MUTE)}>
+    <div className={cn("mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-500")}>
       <Icon className="h-3.5 w-3.5 text-[color:rgb(var(--d-accent))]" aria-hidden="true" />
       {text}
     </div>
   );
 }
 
-const CARD =
-  "rounded-[32px] border-2 border-[color:rgb(var(--d-line))] bg-white shadow-[0_5px_0_0_rgb(var(--d-line)),0_28px_44px_-30px_rgb(var(--d-ink)/0.4)]";
-// Kính mờ đặt trên nền pastel của phần chào
-const GLASS =
-  "border-2 border-white/90 bg-white/60 shadow-[0_5px_0_0_rgba(255,255,255,0.7),0_24px_44px_-28px_rgb(var(--d-ink)/0.45)] backdrop-blur-xl";
-const CHIP =
-  "inline-flex h-10 items-center gap-2 rounded-full border-2 border-white bg-white/85 px-4 text-sm font-bold text-[color:rgb(var(--d-deep))] shadow-[0_3px_0_0_rgb(var(--d-line)),0_12px_20px_-14px_rgb(var(--d-ink)/0.45)] backdrop-blur-md";
-const CHIP_BTN = `${CHIP} transition-all duration-200 ${SPRING} hover:-translate-y-0.5 hover:bg-white active:translate-y-0.5 active:shadow-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)]`;
-// Nút chính (màu chủ đạo, chữ trắng, có gờ đặc phía dưới, bấm thì lún)
-const BTN_PRIMARY = `h-11 shrink-0 gap-2 rounded-full bg-[color:rgb(var(--d-ink))] px-5 text-sm font-extrabold text-white shadow-[0_4px_0_0_rgb(var(--d-ink-hover)),0_16px_24px_-14px_rgb(var(--d-ink)/0.7)] transition-all duration-200 ${SPRING} hover:-translate-y-0.5 hover:bg-[color:rgb(var(--d-ink))] hover:brightness-110 active:translate-y-1 active:shadow-none disabled:opacity-60`;
-// Nút nhấn nắng vàng (trên nền kẹo đặc, hoặc "Vào lớp")
-const BTN_SUN = `inline-flex items-center gap-1.5 rounded-full bg-[#FFC145] font-extrabold text-[color:rgb(var(--d-deep))] shadow-[0_3px_0_0_#E0A021] transition-all duration-200 ${SPRING} hover:-translate-y-0.5 hover:bg-[#FFCE63] active:translate-y-0.5 active:shadow-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#FFC145]/50`;
-// Nút nhỏ nền trắng viền pastel
-const PILL_BTN = `inline-flex h-8 items-center gap-1.5 rounded-full border-2 border-[color:rgb(var(--d-line))] bg-white px-3 text-xs font-bold text-[color:rgb(var(--d-deep))] transition-all duration-200 ${SPRING} hover:-translate-y-0.5 hover:bg-[color:rgb(var(--d-soft))] active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.2)]`;
-const SEG = "flex w-fit max-w-full flex-wrap gap-1 rounded-full bg-[color:rgb(var(--d-soft2))] p-1.5";
-const modalShell = `flex max-h-[92vh] flex-col gap-0 overflow-hidden rounded-[36px] border-2 border-[color:rgb(var(--d-line))] bg-white p-0 shadow-2xl sm:max-w-2xl ${FONT}`;
+const CARD = "rounded-2xl border border-slate-200/90 bg-white shadow-[0_8px_28px_-24px_rgba(15,23,42,0.28)]";
+const GLASS = "border border-white/15 bg-white/10 shadow-none backdrop-blur-xl";
+const CHIP = "inline-flex h-9 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm";
+const CHIP_BTN = `${CHIP} transition-colors duration-150 hover:border-slate-300 hover:bg-slate-50 active:bg-slate-100 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.18)]`;
+const BTN_PRIMARY = `h-10 shrink-0 gap-2 rounded-xl bg-[color:rgb(var(--d-ink))] px-4 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:-translate-y-px hover:brightness-110 active:translate-y-0 disabled:opacity-60`;
+const BTN_SUN = `inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/12 font-semibold text-white shadow-none transition-colors duration-150 hover:bg-white/20 active:bg-white/10 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/20`;
+const PILL_BTN = `inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors duration-150 hover:border-slate-300 hover:bg-slate-50 active:bg-slate-100 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.16)]`;
+const SEG = "flex w-fit max-w-full flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1";
+const modalShell = `modern-dialog-content flex max-h-[92vh] flex-col gap-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 shadow-[0_24px_80px_-28px_rgba(15,23,42,0.35)] sm:max-w-2xl ${FONT}`;
 
-// Màu các phần trong biểu đồ phân bổ theo ngày thu (đặt trên nền kẹo đặc nên dùng màu tươi, sáng)
-const GROUP_COLORS = ["#FFC145", "#C4B5FD", "#5EEAD4", "#FDA4AF", "#93C5FD", "#BEF264"];
+const GROUP_COLORS = ["#B8D96A", "#71B9A5", "#DDA95B", "#8C9BC5", "#C98B79", "#A7B78A"];
+const HERO_BG: CSSProperties = { background: "#FFFFFF" };
+const DEEP_BG: CSSProperties = { background: "linear-gradient(145deg, rgb(var(--d-ink-hover)), rgb(var(--d-ink)))" };
+const ICON_TILE_BG: CSSProperties = { background: "linear-gradient(145deg, rgb(var(--d-ink)) 0%, rgb(var(--d-tile-end)) 100%)" };
+const DOT_BG: CSSProperties = { backgroundImage: "none" };
+const DOT_LIGHT_BG: CSSProperties = { backgroundImage: "none" };
+const SHIFT_GRID: CSSProperties = { gridTemplateColumns: "minmax(0, 1fr)" };
+const DONE_TILE_BG: CSSProperties = { background: "#64748B" };
 
-// Nền gradient pastel của phần chào
-const HERO_BG: CSSProperties = {
-  backgroundImage: "linear-gradient(135deg, rgb(var(--d-hero-a)) 0%, rgb(var(--d-hero-b)) 48%, rgb(var(--d-hero-c)) 100%)",
-};
-// Nền "kẹo đặc": màu chủ đạo đậm, vài quầng sáng nắng vàng và hồng nhạt ở góc
-const DEEP_BG: CSSProperties = {
-  backgroundImage:
-    "radial-gradient(90% 90% at 100% 0%, rgba(255,193,69,0.42) 0%, rgba(255,193,69,0) 58%), radial-gradient(80% 80% at 0% 100%, rgb(var(--d-glow-a)/0.38) 0%, rgba(255,255,255,0) 62%), linear-gradient(145deg, rgb(var(--d-ink)) 0%, rgb(var(--d-ink-hover)) 100%)",
-};
-const ICON_TILE_BG: CSSProperties = { backgroundImage: "linear-gradient(145deg, rgb(var(--d-ink)) 0%, rgb(var(--d-tile-end)) 100%)" };
-// Lưới chấm bi đậm màu chủ đạo phủ lên nền pastel, mờ dần về phía góc trái dưới
-const DOT_BG: CSSProperties = {
-  backgroundImage: "radial-gradient(rgb(var(--d-ink)/0.16) 1.5px, transparent 1.5px)",
-  backgroundSize: "24px 24px",
-  WebkitMaskImage: "radial-gradient(80% 110% at 100% 0%, #000 0%, transparent 70%)",
-  maskImage: "radial-gradient(80% 110% at 100% 0%, #000 0%, transparent 70%)",
-};
-// Lưới chấm bi trắng phủ lên nền kẹo đặc
-const DOT_LIGHT_BG: CSSProperties = {
-  backgroundImage: "radial-gradient(rgba(255,255,255,0.24) 1.5px, transparent 1.5px)",
-  backgroundSize: "22px 22px",
-  WebkitMaskImage: "radial-gradient(80% 110% at 100% 0%, #000 0%, transparent 70%)",
-  maskImage: "radial-gradient(80% 110% at 100% 0%, #000 0%, transparent 70%)",
-};
-
-// Lưới thẻ ca học hôm nay: tự chia số cột theo bề rộng khung (tối thiểu ~19rem mỗi thẻ)
-const SHIFT_GRID: CSSProperties = { gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 19rem), 1fr))" };
-// Ô giờ của ca đã kết thúc: xám tím nhạt thay cho màu chủ đạo
-const DONE_TILE_BG: CSSProperties = { backgroundImage: "linear-gradient(145deg, #8B8B99 0%, #ABABB8 100%)" };
-
-// CSS dùng chung: chữ, chuyển động, hiệu ứng xuất hiện, spotlight, thanh cuộn
-const DASH_CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&display=swap');
-@keyframes dash-drift-a { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(9%,10%,0) scale(1.14); } }
-@keyframes dash-drift-b { 0%,100% { transform: translate3d(0,0,0) scale(1.05); } 50% { transform: translate3d(-10%,12%,0) scale(0.92); } }
-@keyframes dash-drift-c { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(12%,-9%,0) scale(1.18); } }
-@keyframes dash-rise { from { opacity: 0; transform: translateY(16px) scale(.985); } to { opacity: 1; transform: none; } }
-@keyframes dash-sheen { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
-@keyframes dash-float { 0%,100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-10px) rotate(10deg); } }
-@keyframes dash-twinkle { 0%,100% { opacity: .5; transform: scale(.8) rotate(0deg); } 50% { opacity: 1; transform: scale(1.15) rotate(14deg); } }
-@keyframes dash-pop { 0% { transform: scale(.85); } 55% { transform: scale(1.07); } 100% { transform: scale(1); } }
-@keyframes dash-wave { 0%,55%,100% { transform: rotate(0deg); } 10%,30% { transform: rotate(14deg); } 20%,40% { transform: rotate(-8deg); } 50% { transform: rotate(8deg); } }
-.dash-root { -webkit-font-smoothing: antialiased; }
-.dash-aurora-a { animation: dash-drift-a 20s ease-in-out infinite; }
-.dash-aurora-b { animation: dash-drift-b 24s ease-in-out infinite; }
-.dash-aurora-c { animation: dash-drift-c 28s ease-in-out infinite; }
-.dash-rise { animation: dash-rise .65s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: var(--d, 0ms); }
-.dash-float { animation: dash-float 6s ease-in-out infinite; }
-.dash-float-slow { animation: dash-float 9s ease-in-out infinite; }
-.dash-twinkle { animation: dash-twinkle 3.6s ease-in-out infinite; }
-.dash-pop { animation: dash-pop .38s cubic-bezier(.34,1.56,.64,1); }
-.dash-wave { display: inline-block; transform-origin: 70% 80%; animation: dash-wave 3.2s ease-in-out infinite; }
-.d-name { background-image: linear-gradient(90deg, rgb(var(--d-ink)), rgb(var(--d-accent)), rgb(var(--d-ink))); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; animation: dash-sheen 6s linear infinite; }
-.dash-spot .dash-spot-glow { opacity: 0; transition: opacity .25s ease; }
-.dash-spot:hover .dash-spot-glow { opacity: 1; }
-.dash-scroll { scrollbar-width: thin; scrollbar-color: rgb(var(--d-line)) transparent; }
-.dash-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
-.dash-scroll::-webkit-scrollbar-track { background: transparent; }
-.dash-scroll::-webkit-scrollbar-thumb { background: rgb(var(--d-line)); border-radius: 999px; }
-.dash-scroll::-webkit-scrollbar-thumb:hover { background: rgb(var(--d-bright)/0.6); }
-input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .65; }
-@media (prefers-reduced-motion: reduce) {
-  .dash-aurora-a, .dash-aurora-b, .dash-aurora-c, .dash-rise, .dash-float, .dash-float-slow, .dash-twinkle, .dash-pop, .dash-wave, .d-name { animation: none !important; }
-  .dash-spot .dash-spot-glow { transition: none; }
-}
+const UI_CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&display=swap');
+.dash-root.studio-root{background:#ECEEF8;color:#1C1B33;font-family:'Be Vietnam Pro',sans-serif;-webkit-font-smoothing:antialiased}
+.studio-main{display:grid;gap:18px;max-width:1600px;margin:0 auto;padding:20px clamp(12px,2.5vw,32px) 64px;align-items:start;grid-template-columns:minmax(0,1fr) minmax(290px,350px);grid-template-areas:"nav nav" "head head" "hero stat" "att week" "tui tui" "ana ana"}
+.dashboard-top-grid,.studio-content-grid{display:contents}
+.studio-topbar{grid-area:nav;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:999px;background:#fff}
+.studio-topbar-brand,.studio-topbar-actions{display:flex;align-items:center;gap:8px}
+.studio-topbar-brand-copy strong{font-family:'Bricolage Grotesque';font-size:15px}
+.studio-topbar-brand-copy small,.studio-topbar-date,.panel-kicker,.workspace-eyebrow-dot{display:none}
+.studio-topbar-mark{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:rgb(var(--d-ink));color:#fff}
+.studio-topbar-mark svg{width:20px}
+.studio-topbar-nav{display:flex;gap:2px;overflow-x:auto;max-width:100%}
+.studio-topbar-nav-link,.studio-topbar-quicklink{display:flex;align-items:center;gap:6px;padding:9px 14px;border-radius:999px;font-size:12px;font-weight:600;color:#5D5C78;white-space:nowrap}
+.studio-topbar-nav-link svg,.studio-topbar-quicklink svg{width:15px;height:15px}
+.studio-topbar-nav-link:hover,.studio-topbar-quicklink{background:rgb(var(--d-tint))}
+.studio-topbar-nav-link.is-active{background:#1C1B33;color:#fff}
+.workspace-header{grid-area:head;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px;padding:14px 4px 4px}
+.workspace-eyebrow{display:flex;gap:8px;font-size:12px;color:#6C6B88}
+.workspace-title{font-family:'Bricolage Grotesque';font-size:clamp(30px,4vw,52px);font-weight:800;line-height:1.15;letter-spacing:-.025em}
+.workspace-subtitle{font-size:14px;color:#5D5C78}
+.workspace-toolbar{display:flex;flex-wrap:wrap;gap:8px}
+.toolbar-alert{display:flex;align-items:center;gap:10px;padding:6px 14px 6px 6px;border-radius:999px;background:#FFE7A3;color:#4A3500;text-align:left}
+.toolbar-alert small,.toolbar-alert strong{display:block;font-size:11px}
+.toolbar-alert-icon{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#fff}
+.dashboard-panel{min-width:0;background:#fff;border-radius:28px;padding:22px}
+.today-focus-panel{grid-area:hero;align-self:stretch;display:flex;flex-direction:column;justify-content:space-between;gap:22px;min-height:290px;padding:30px;border-radius:32px;color:#fff;background:linear-gradient(125deg,rgb(var(--d-ink-hover)),rgb(var(--d-ink)))}
+.focus-topline{display:flex;justify-content:space-between;font-size:13px;font-weight:600}
+.focus-live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#7CF2B6}
+.today-focus-panel h2{font-family:'Bricolage Grotesque';font-size:clamp(24px,3vw,34px);font-weight:700;margin-top:14px;color:#fff}
+.focus-countdown>span:first-child{font-size:clamp(48px,6vw,80px)!important;color:#fff!important}
+.focus-countdown span span,.focus-countdown>span+span,.today-focus-panel p,.today-focus-panel .focus-bottom-value span,.focus-topline>span:last-child{color:#ffffffd0!important}
+.focus-bottom{display:flex;align-items:center;gap:14px;padding:12px;border-radius:22px;background:#ffffff1f}
+.focus-bottom-label{font-size:12px}.focus-bottom-value{font-size:20px;font-weight:700}
+.today-focus-panel stop{stop-color:#fff!important}.today-focus-panel circle:first-of-type{stroke:#ffffff40!important}
+.studio-stat-grid{grid-area:stat;align-self:stretch;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.studio-stat-grid .dashboard-counter{grid-column:auto!important;min-width:0;border-radius:28px;background:#fff}
+.studio-stat-grid .dashboard-counter>div{flex-direction:column;align-items:flex-start;justify-content:space-between;gap:10px;padding:18px;border:0}
+.studio-stat-grid .dashboard-counter>div>span:last-child{display:none}
+.studio-stat-attendance{display:flex;flex-direction:column;justify-content:space-between;padding:18px;border-radius:28px;background:#CFF7E2;color:#0B4A30;text-align:left}
+.studio-stat-caption,.studio-stat-foot{font-size:11px;font-weight:700}
+.studio-stat-attendance strong{font-family:'Bricolage Grotesque';font-size:38px}
+.studio-stat-progress{display:block;height:7px;border-radius:9px;background:#fff}.studio-stat-progress i{display:block;height:100%;border-radius:9px;background:#14A46C}
+.schedule-panel{grid-area:week;position:sticky;top:16px}
+.panel-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px}
+.panel-title{font-family:'Bricolage Grotesque';font-size:21px;font-weight:700}
+.week-days-grid{display:grid;gap:6px}
+.week-day-cell{display:grid;grid-template-columns:36px 40px 1fr;align-items:center;gap:8px;padding:10px 16px;border-radius:999px;background:#F4F5FC;font-size:12px;text-align:left}
+.week-day-cell:hover{background:rgb(var(--d-tint))}
+.week-day-cell.is-active{background:rgb(var(--d-ink));color:#fff}
+.week-day-number{font-family:'Bricolage Grotesque';font-size:22px;font-weight:800}
+.week-day-count{text-align:right}
+.week-agenda-strip{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.week-agenda-item{display:flex;gap:10px;align-items:center;padding:8px;border-radius:14px;background:#F4F5FC;font-size:12px;font-weight:600}
+.week-agenda-time{padding:3px 8px;border-radius:9px;background:#FFE7A3}
+.attendance-workspace{grid-area:att}
+.attendance-table-head{display:none}
+.attendance-session-list{display:grid;gap:12px}
+.attendance-session-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"meta actions" "chips chips";gap:14px;padding:16px;border-radius:22px;background:#F4F5FC}
+.attendance-session-row.border-l-2{box-shadow:0 0 0 2px #34D399}
+.attendance-session-meta{grid-area:meta;display:flex;align-items:center;gap:12px;min-width:0}
+.attendance-time{background:#fff!important;color:rgb(var(--d-ink))!important}.attendance-time div{color:inherit}
+.attendance-student-list{grid-area:chips}
+.attendance-session-actions{grid-area:actions;display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end}
+.attendance-session-actions a{background:rgb(var(--d-ink))!important;color:#fff!important;border:0}
+.tuition-calculator{grid-area:tui}.finance-workspace{grid-area:ana;min-width:0}
+.finance-toolbar{background:#fff;border-radius:28px}
+.tuition-total-panel>.pointer-events-none,.finance-feature-card>.pointer-events-none{display:none}
+.dash-root [class*="rounded-[3"],.modern-dialog-content [class*="rounded-3xl"]{border-radius:20px!important}
+.dash-root [class*="border-2"],.modern-dialog-content [class*="border-2"]{border-width:1px!important}
+.dash-root [class*="border-dashed"],.modern-dialog-content [class*="border-dashed"]{border-style:solid!important}
+.dash-root [class*="shadow-["]:not(:focus-visible),.modern-dialog-content [class*="shadow-["]:not(:focus-visible){box-shadow:none!important}
+.modern-dialog-content{font-family:'Be Vietnam Pro',sans-serif;border-radius:28px!important}
+.dash-scroll{scrollbar-width:thin;scrollbar-color:#C5C6DE transparent}
+@media(max-width:1200px){.studio-main{display:flex;flex-direction:column;align-items:stretch}.today-focus-panel{order:1}.attendance-workspace{order:2}.studio-stat-grid{order:3}.schedule-panel{order:4;position:static}.tuition-calculator{order:5}.finance-workspace{order:6}.studio-topbar,.workspace-header{order:0}.studio-topbar{border-radius:24px}}
+@media(max-width:640px){.dashboard-panel,.today-focus-panel{padding:16px;border-radius:24px}.attendance-session-row{grid-template-columns:minmax(0,1fr);grid-template-areas:"meta" "chips" "actions"}.attendance-session-actions{justify-content:flex-start}.studio-topbar-quicklink span{display:none}}
+/*blend*/
+.dash-root.studio-root{background:transparent!important}
+.studio-topbar{display:none}
+.studio-main{grid-template-areas:"head head" "hero stat" "att week" "tui tui" "ana ana";padding:8px 8px 64px}
+.focus-countdown span span{font-size:18px!important;letter-spacing:0;margin-right:6px}
 `;
 
-// Sắc riêng của từng thẻ số liệu: ô icon pastel + quầng sáng góc thẻ
+// Màu nhận diện theo nhóm chỉ số, dùng ở icon và biểu đồ.
 const TONES: Record<string, { tile: string; glow: string }> = {
-  students: { tile: "bg-sky-100 text-sky-600", glow: "#38BDF8" },
-  classes: { tile: "bg-violet-100 text-violet-600", glow: "#A78BFA" },
-  tuition: { tile: "bg-amber-100 text-amber-600", glow: "#FFC145" },
-  payments: { tile: "bg-indigo-100 text-indigo-600", glow: "#818CF8" },
-  avg: { tile: "bg-cyan-100 text-cyan-600", glow: "#22D3EE" },
+  students: { tile: "bg-blue-50 text-blue-700", glow: "#3B82F6" },
+  classes: { tile: "bg-violet-50 text-violet-700", glow: "#8B5CF6" },
+  tuition: { tile: "bg-amber-50 text-amber-700", glow: "#D97706" },
+  payments: { tile: "bg-lime-50 text-lime-800", glow: "#70923F" },
+  avg: { tile: "bg-emerald-50 text-emerald-700", glow: "#059669" },
 };
 
 // Chọn chữ tối hay trắng để luôn đọc rõ trên màu nền do người dùng chọn
@@ -738,12 +736,8 @@ const inkOn = (c: string) => {
   const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
   return lum > 170 ? "rgb(var(--d-deep))" : "#ffffff";
 };
-// Ô màu đặc kiểu đất nặn: bóng nhẹ phía trên, gờ tối nhẹ phía dưới, quầng sáng cùng màu
-const solid = (c: string): CSSProperties => ({
-  background: c,
-  color: inkOn(c),
-  boxShadow: `0 6px 14px -6px ${c}, inset 0 -3px 0 rgba(0,0,0,0.08), inset 0 2px 0 rgba(255,255,255,0.35)`,
-});
+// Màu nhận diện học sinh: nền phẳng, không dùng hiệu ứng sticker / bóng nổi.
+const solid = (c: string): CSSProperties => ({ background: c, color: inkOn(c) });
 
 // Số chạy lên từ giá trị đang hiển thị tới giá trị mới (tắt khi người dùng bật "giảm chuyển động")
 function useCountUp(target: number, duration = 800) {
@@ -782,11 +776,10 @@ function CountNum({ value }: { value: number }) {
   return <>{Math.round(v)}</>;
 }
 
-// Thẻ có ánh sáng đi theo con trỏ chuột (chỉ trang trí, không chặn thao tác)
+// Wrapper bề mặt dùng chung. Không còn spotlight / glow theo con trỏ trong giao diện mới.
 function Spot({
   className,
   children,
-  tint = "rgb(var(--d-accent)/0.1)",
   style,
 }: {
   className?: string;
@@ -794,24 +787,7 @@ function Spot({
   tint?: string;
   style?: CSSProperties;
 }) {
-  return (
-    <div
-      className={cn("dash-spot relative", className)}
-      style={style}
-      onMouseMove={(e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        e.currentTarget.style.setProperty("--mx", `${e.clientX - r.left}px`);
-        e.currentTarget.style.setProperty("--my", `${e.clientY - r.top}px`);
-      }}
-    >
-      {children}
-      <div
-        aria-hidden
-        className="dash-spot-glow pointer-events-none absolute inset-0 rounded-[inherit]"
-        style={{ background: `radial-gradient(340px circle at var(--mx, 50%) var(--my, 0%), ${tint}, transparent 65%)` }}
-      />
-    </div>
-  );
+  return <div className={cn("relative", className)} style={style}>{children}</div>;
 }
 
 // Vòng tiến độ bo tròn có gradient màu chủ đạo (dùng cho tỉ lệ có mặt hôm nay)
@@ -882,7 +858,7 @@ function CountRing({ present, total, size = 56, stroke = 6, id }: { present: num
   );
 }
 
-// Đầu popup: ô icon kẹo + tiêu đề + tổng tiền lớn, nền pastel loang và vài ngôi sao nhỏ
+// Đầu popup: tiêu đề rõ ràng, số liệu chính và phần mô tả.
 function ModalHead({
   icon: Icon,
   title,
@@ -895,21 +871,15 @@ function ModalHead({
   children?: ReactNode;
 }) {
   return (
-    <DialogHeader
-      className="relative shrink-0 space-y-4 overflow-hidden border-b-2 border-dashed border-[color:rgb(var(--d-line))] px-6 py-6 text-left"
-      style={{ backgroundImage: "linear-gradient(180deg, rgb(var(--d-hero-a)/0.6) 0%, #ffffff 100%)" }}
-    >
-      <div className="relative flex items-center gap-3">
-        <div className="grid h-11 w-11 place-items-center rounded-2xl text-[#FFC145] shadow-[0_4px_0_0_rgb(var(--d-ink-hover))]" style={ICON_TILE_BG}>
+    <DialogHeader className="shrink-0 space-y-3 border-b border-slate-200 bg-white px-6 py-5 text-left">
+      <div className="flex items-center gap-3">
+        <div className="grid h-10 w-10 place-items-center rounded-xl border border-indigo-100 bg-indigo-50 text-indigo-600">
           <Icon className="h-5 w-5" />
         </div>
-        <DialogTitle className={cn("text-sm font-bold", T_MUTE)}>{title}</DialogTitle>
+        <DialogTitle className="text-sm font-bold text-slate-600">{title}</DialogTitle>
       </div>
-      <div className={cn("relative text-4xl font-extrabold tabular-nums tracking-tight", DISPLAY, T_DEEP)}>{total}</div>
-      {children && <div className="relative">{children}</div>}
-      <div aria-hidden className="pointer-events-none absolute -right-10 -top-16 h-44 w-44 rounded-full bg-[#FFC145]/30 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute -left-16 -top-20 h-40 w-40 rounded-full bg-[color:rgb(var(--d-glow-a)/0.25)] blur-3xl" />
-      <Sparkles aria-hidden className="dash-twinkle pointer-events-none absolute right-16 top-5 h-5 w-5 text-[#FFC145]" />
+      <div className="text-3xl font-extrabold tabular-nums tracking-tight text-slate-900" style={{ fontFamily: "Manrope, Inter, sans-serif" }}>{total}</div>
+      {children && <div>{children}</div>}
     </DialogHeader>
   );
 }
@@ -1812,14 +1782,14 @@ export default function Dashboard() {
 
   /* ---------------- GIAO DIỆN ----------------
      Bố cục (từ trên xuống):
-       1. Phần chào pastel + thẻ kính mờ "Ca tiếp theo" (đếm ngược theo phút, nút vào lớp, tỉ lệ có mặt hôm nay).
+       1. Workspace header + khu vực lịch tuần và trạng thái ca học hôm nay.
        2. Lịch 7 ngày tới: chọn từng ngày để xem các ca.
        3. Điểm danh nhanh: lưới thẻ lớn theo ca (giờ, trạng thái, vòng tròn số có mặt, chip học sinh, nút Nhật ký / Vào lớp).
           Ngay dưới là phần riêng "Tính học phí đến ngày" (điều khiển + tổng tiền bên trái, danh sách từng học sinh bên phải).
-       4. Tổng quan theo kỳ lọc kiểu bento: thẻ kẹo lớn học phí dự kiến + phân bổ theo ngày thu, học phí kỳ sắp tới,
+       4. Tổng quan theo kỳ lọc kiểu bento: thẻ nổi bật học phí dự kiến + phân bổ theo ngày thu, học phí kỳ sắp tới,
           lương mặc định, biểu đồ có mặt 14 ngày, ba thẻ đếm gọn.
        5. Thanh lưu nổi ở đáy màn hình khi còn thay đổi chưa lưu.
-     Chữ nào cũng nằm trong thẻ trắng đặc hoặc khối pastel / kẹo đặc nên đọc rõ trên mọi hình nền. */
+     Ưu tiên bề mặt sáng, màu chữ tương phản và khối nhấn mạnh nhất quán. */
   const vi = lang === "vi";
 
   // Màu riêng của từng học sinh, dùng chung bảng màu với trang Học sinh
@@ -2222,7 +2192,7 @@ export default function Dashboard() {
   };
 
   // Màu chủ đạo: màu đã chọn trên trình duyệt này (nếu có), không thì DEFAULT_BRAND ở đầu file
-  const defaultBrand = normalizeHex(DEFAULT_BRAND) ?? "#EC4899";
+  const defaultBrand = normalizeHex(DEFAULT_BRAND) ?? "#70923F";
   const [brand, setBrand] = useState<string>(() => readStoredBrand() ?? defaultBrand);
   const [brandDraft, setBrandDraft] = useState<string>(brand);
   const [showThemeModal, setShowThemeModal] = useState(false);
@@ -2316,7 +2286,7 @@ export default function Dashboard() {
   const renderCounter = (key: "students" | "classes" | "payments", to: string, label: string, value: number, sub: string, Icon: any, delay: number) => {
     const tone = TONES[key];
     return (
-      <Link key={key} to={to} className={cn("group block rounded-[32px] lg:col-span-4", focusRing)}>
+      <Link key={key} to={to} className={cn("dashboard-counter group block rounded-[32px] lg:col-span-4", focusRing)}>
         <Spot
           tint="rgb(var(--d-accent)/0.1)"
           className={cn(
@@ -2337,7 +2307,7 @@ export default function Dashboard() {
               <span className={cn("truncate text-xs font-semibold", T_FAINT)}>{sub}</span>
             </div>
           </div>
-          <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-full transition-all duration-300 group-hover:bg-[color:rgb(var(--d-ink))] group-hover:text-[#FFC145]", BG_SOFT2, T_FAINT)}>
+          <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-full transition-all duration-300 group-hover:bg-[color:rgb(var(--d-ink))] group-hover:text-[#F59E0B]", BG_SOFT2, T_FAINT)}>
             <ArrowUpRight className="h-4 w-4" />
           </span>
         </Spot>
@@ -2367,277 +2337,199 @@ export default function Dashboard() {
   const dateInput = cn("bg-transparent font-bold focus:outline-none", T_DEEP);
 
   return (
-    <div className={cn("dash-root mx-auto max-w-7xl space-y-5 pb-12", hasPending && "pb-28", FONT, T_DEEP)}>
-      <style>{DASH_CSS + paletteCss(palette)}</style>
-
-      {/* ========== 1. PHẦN CHÀO (pastel) + CA TIẾP THEO ========== */}
-      <section
-        className={cn(
-          "dash-rise relative isolate overflow-hidden rounded-[40px] border-2 border-white p-6 sm:p-9",
-          "shadow-[0_6px_0_0_rgb(var(--d-line)),0_36px_64px_-36px_rgb(var(--d-ink)/0.55)]",
-        )}
-        style={HERO_BG}
-      >
-        <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-          <div className="dash-aurora-a absolute -left-20 -top-28 h-80 w-80 rounded-full bg-[color:rgb(var(--d-glow-a)/0.5)] blur-[70px]" />
-          <div className="dash-aurora-b absolute -right-10 -top-12 h-96 w-96 rounded-full bg-[#FFD98A]/70 blur-[80px]" />
-          <div className="dash-aurora-c absolute -bottom-40 left-1/3 h-80 w-80 rounded-full bg-[color:rgb(var(--d-glow-c)/0.5)] blur-[80px]" />
-          <div className="absolute inset-0" style={DOT_BG} />
-          <Star className="dash-float absolute right-[5%] top-[8%] h-7 w-7 fill-[#FFC145] text-[#FFC145]" />
-          <Sparkles className="dash-twinkle absolute left-[46%] top-[6%] h-6 w-6 text-white" />
-          <Heart className="dash-float-slow absolute bottom-[9%] right-[40%] h-5 w-5 fill-white/80 text-white/80" />
-          <span className="dash-float-slow absolute bottom-[12%] left-[4%] h-6 w-6 rounded-full border-4 border-white/80" />
-          <span className="dash-twinkle absolute bottom-[7%] right-[20%] h-3 w-3 rounded-full bg-white" />
-          <span className="dash-float absolute left-[34%] top-[40%] h-3 w-3 rounded-full bg-[#FFC145]/80" />
-        </div>
-
-        <div className="relative grid gap-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-stretch">
-          <div className="flex min-w-0 flex-col justify-between gap-8">
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <span className={cn("inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold shadow-[0_3px_0_0_rgb(var(--d-line))]", T_INK)}>
-                  <Sparkles className="h-3.5 w-3.5 fill-[#FFC145] text-[#FFC145]" />
-                  {t.dashboard || (vi ? "Bảng điều khiển" : "Dashboard")}
-                </span>
-                <span className={cn("text-xs font-bold first-letter:uppercase", T_MUTE)}>{dateLabel}</span>
-              </div>
-              <h1 className={cn(DISPLAY, "text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-6xl", T_DEEP)}>
-                {greeting},
-                <br />
-                <span className="d-name">{displayName}</span>{" "}
-                <span aria-hidden className="dash-wave">{greetEmoji}</span>
-              </h1>
-              <p className={cn("max-w-md text-sm font-semibold leading-relaxed", T_MUTE)}>{heroSub}</p>
+    <div className={cn("dash-root studio-root w-full min-h-screen", hasPending && "pb-28", FONT, T_DEEP)}>
+      <style>{UI_CSS + paletteCss(palette)}</style>
+      <div className="studio-app-shell">
+        <main className="studio-main">
+          <div className="studio-topbar">
+            <div className="studio-topbar-brand">
+              <span className="studio-topbar-mark"><GraduationCap aria-hidden="true" /></span>
+              <span className="studio-topbar-brand-copy">
+                <strong>{brandName}</strong>
+                <small>ACADEMY MANAGEMENT</small>
+              </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setShowExpectedModal(true)}
-                className={cn(
-                  CHIP_BTN,
-                  unpaidStudentCount > 0 && "border-[#FFE3A6] bg-[#FFF3D1] text-[#7A4500] hover:bg-[#FFF3D1]",
-                )}
-              >
-                {unpaidStudentCount > 0 ? (
-                  <>
-                    <Hourglass className="h-4 w-4 text-[#E08A00]" />
-                    <span className="tabular-nums">
-                      {vi ? "Chưa thu" : "Unpaid"} {formatVND(expectedTotal)}
-                    </span>
-                    <span className="opacity-40">·</span>
-                    <span className="tabular-nums">
-                      {unpaidStudentCount} {vi ? "HS" : "students"}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                    {vi ? "Đã thu đủ học phí" : "All tuition collected"}
-                  </>
-                )}
+            <nav className="studio-topbar-nav" aria-label={vi ? "Điều hướng Dashboard" : "Dashboard navigation"}>
+              <a href="#overview" className="studio-topbar-nav-link is-active"><BarChart3 aria-hidden="true" /><span>{vi ? "Tổng quan" : "Overview"}</span></a>
+              <a href="#schedule" className="studio-topbar-nav-link"><CalendarRange aria-hidden="true" /><span>{vi ? "Lịch dạy" : "Schedule"}</span></a>
+              <a href="#diem-danh" className="studio-topbar-nav-link"><UserCheck aria-hidden="true" /><span>{vi ? "Điểm danh" : "Attendance"}</span></a>
+              <a href="#tinh-hoc-phi" className="studio-topbar-nav-link"><Wallet aria-hidden="true" /><span>{vi ? "Học phí" : "Tuition"}</span></a>
+              <a href="#analytics" className="studio-topbar-nav-link"><Activity aria-hidden="true" /><span>{vi ? "Phân tích" : "Analytics"}</span></a>
+            </nav>
+
+            <div className="studio-topbar-actions">
+              <div className="studio-topbar-date"><span className="studio-online-indicator" />{dateLabel}</div>
+              <Link to="/students" className="studio-topbar-quicklink" title={vi ? "Học sinh" : "Students"}><Users aria-hidden="true" /><span>{vi ? "Học sinh" : "Students"}</span></Link>
+              <Link to="/classes" className="studio-topbar-quicklink" title={vi ? "Lớp học" : "Classes"}><GraduationCap aria-hidden="true" /><span>{vi ? "Lớp học" : "Classes"}</span></Link>
+            </div>
+          </div>
+
+          {/* ========== PAGE INTRO ========== */}
+          <header id="overview" className="workspace-header dash-rise" style={rise(0)}>
+        <div className="workspace-copy">
+          <div className="workspace-eyebrow">
+            <span className="workspace-eyebrow-dot" />
+            {t.dashboard || (vi ? "Không gian quản lý" : "Management workspace")}
+            <span aria-hidden className="text-slate-300">/</span>
+            <span className="normal-case tracking-normal">{dateLabel}</span>
+          </div>
+          <h1 className="workspace-title">
+            {greeting}, {displayName} <span aria-hidden>{greetEmoji}</span>
+          </h1>
+          <p className="workspace-subtitle">{heroSub}</p>
+        </div>
+        <div className="workspace-toolbar">
+          <button type="button" onClick={() => setShowExpectedModal(true)} className="toolbar-alert">
+            <span className="toolbar-alert-icon">
+              {unpaidStudentCount > 0 ? <Hourglass className="h-4 w-4 text-amber-700" /> : <CheckCircle2 className="h-4 w-4 text-emerald-700" />}
+            </span>
+            <span>
+              <small>{unpaidStudentCount > 0 ? (vi ? "Học phí cần theo dõi" : "Tuition to review") : (vi ? "Tình trạng học phí" : "Tuition status")}</small>
+              <strong>{unpaidStudentCount > 0 ? `${formatVND(expectedTotal)} · ${unpaidStudentCount} ${vi ? "học sinh" : "students"}` : (vi ? "Đã thu đủ" : "All collected")}</strong>
+            </span>
+            <ArrowUpRight className="ml-1 h-4 w-4 opacity-60" />
+          </button>
+          <BackgroundPicker vi={vi} className={CHIP_BTN} />
+          <button type="button" onClick={() => setShowThemeModal(true)} className={CHIP_BTN}>
+            <span className="h-3.5 w-3.5 rounded-md ring-1 ring-black/10" style={{ background: brand }} />
+            {vi ? "Giao diện" : "Appearance"}
+          </button>
+        </div>
+          </header>
+
+          <section className="studio-stat-grid dash-rise" aria-label={vi ? "Chỉ số tổng quan" : "Overview metrics"}>
+            {renderCounter("students", "/students", vi ? "Học sinh hoạt động" : "Active students", activeStudents, vi ? `/ ${students.length} hồ sơ` : `of ${students.length} records`, Users, 80)}
+            {renderCounter("classes", "/classes", vi ? "Lớp đang vận hành" : "Active classes", activeClasses, vi ? `/ ${(classes.data || []).length} lớp` : `of ${(classes.data || []).length}`, GraduationCap, 120)}
+            {renderCounter("payments", "/students", vi ? "Lượt thanh toán" : "Payments", paymentsCount, vi ? "trong kỳ đang xem" : "in selected period", Wallet, 160)}
+            <button type="button" onClick={scrollToAttendance} className="studio-stat-attendance">
+              <span className="studio-stat-caption">{vi ? "ĐIỂM DANH HÔM NAY" : "TODAY'S ATTENDANCE"}</span>
+              <strong>{todayPct}<small>%</small></strong>
+              <span className="studio-stat-foot">{todayPresentTotal}/{todayTotalStudents} {vi ? "lượt có mặt" : "present"}</span>
+              <span className="studio-stat-progress"><i style={{ width: `${todayPct}%` }} /></span>
+            </button>
+          </section>
+
+          <div className="dashboard-top-grid" style={rise(60)}>
+        <section id="schedule" className="dashboard-panel schedule-panel scroll-mt-6">
+          <div className="panel-heading">
+            <div>
+              <div className="panel-kicker">{vi ? "Lịch giảng dạy" : "Teaching calendar"}</div>
+              <h2 className="panel-title">{weekTitle}</h2>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-[11px] font-bold tabular-nums text-slate-600">{weekTotal} {vi ? "ca" : "sessions"}</span>
+              <button type="button" aria-label={vi ? "Tuần trước" : "Previous week"} onClick={() => selectDate(addDays(selDate, -7))} className={NAV_BTN}>
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               </button>
-              <span className={CHIP}>
-                <Clock className="h-4 w-4 text-[color:rgb(var(--d-accent))]" />
-                {vi ? `${todayShiftGroups.length} ca học hôm nay` : `${todayShiftGroups.length} classes today`}
-              </span>
-              <BackgroundPicker vi={vi} className={CHIP_BTN} />
-              <button type="button" onClick={() => setShowThemeModal(true)} className={CHIP_BTN}>
-                <span aria-hidden className="h-4 w-4 rounded-full ring-2 ring-white shadow-sm" style={{ background: brand }} />
-                {vi ? "Màu chủ đạo" : "Theme color"}
+              <button type="button" aria-label={vi ? "Tuần sau" : "Next week"} onClick={() => selectDate(addDays(selDate, 7))} className={NAV_BTN}>
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </div>
 
-          {/* Thẻ kính mờ: ca đang diễn ra / sắp tới + tỉ lệ có mặt hôm nay */}
-          <div className={cn(GLASS, "relative flex min-w-0 flex-col justify-between gap-6 overflow-hidden rounded-[32px] p-5 sm:p-6")}>
-            <div className="flex items-center justify-between gap-3">
-              <span className={cn("inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.14em]", T_MUTE)}>
-                {nextUp?.status === "live" ? (
-                  <span className="relative flex h-2.5 w-2.5">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/70 motion-reduce:animate-none" />
-                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                  </span>
-                ) : (
-                  <Timer className="h-3.5 w-3.5" />
-                )}
-                {nextUp
-                  ? nextUp.status === "live"
-                    ? vi ? "Đang diễn ra" : "Happening now"
-                    : vi ? "Ca tiếp theo" : "Up next"
-                  : vi ? "Hôm nay" : "Today"}
-              </span>
-              {nextUp && nextOnline?.online && nextOnline.url && (
-                <a
-                  href={nextOnline.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={cn(BTN_SUN, "h-9 px-4 text-xs")}
+          <div className="week-days-grid">
+            {weekDays.map((d) => {
+              const active = d.date === selDay.date;
+              return (
+                <button
+                  key={d.date}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => selectDate(d.date)}
+                  className={cn("week-day-cell", active && "is-active", d.date === todayStr && !active && "ring-1 ring-amber-400 ring-offset-1")}
                 >
-                  <Video className="h-3.5 w-3.5" />
-                  {vi ? "Vào lớp" : "Join class"}
-                  <ExternalLink className="h-3 w-3 opacity-60" />
-                </a>
-              )}
+                  <span className="week-day-name">{DOW_SHORT[d.dow]}</span>
+                  <span className="week-day-number">{d.day}</span>
+                  <span className="week-day-count">
+                    {d.sessions.length > 0 ? `${d.sessions.length} ${vi ? "ca học" : "classes"}` : (vi ? "Trống" : "Free")}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="week-agenda-strip">
+            {selDay.sessions.length === 0 ? (
+              <span className="px-1 text-xs font-medium text-slate-500">
+                {vi ? `Không có ca học ngày ${shortDate(selDay.date)}` : `No classes on ${shortDate(selDay.date)}`}
+              </span>
+            ) : (
+              selDay.sessions.map((item) => (
+                <span key={item.key} className="week-agenda-item">
+                  <span className="week-agenda-time">{item.start}</span>
+                  <span className="week-agenda-name">{item.className}</span>
+                </span>
+              ))
+            )}
+          </div>
+        </section>
+
+        <aside className="today-focus-panel">
+          <div>
+            <div className="focus-topline">
+              <span className="inline-flex items-center gap-2">
+                <span className={cn("focus-live-dot", nextUp?.status !== "live" && "!bg-indigo-300 !shadow-[0_0_0_4px_rgba(165,180,252,.12)]")} />
+                {nextUp?.status === "live" ? (vi ? "Đang diễn ra" : "Live session") : nextUp ? (vi ? "Ca tiếp theo" : "Next session") : (vi ? "Tổng quan hôm nay" : "Today's overview")}
+              </span>
+              <span className="text-white/45">{todayShiftGroups.length} {vi ? "ca" : "sessions"}</span>
             </div>
 
             {nextUp ? (
-              <div className="space-y-4">
-                <div className="min-w-0">
-                  <div className={cn(DISPLAY, "truncate text-2xl font-extrabold tracking-tight", T_DEEP)}>{nextUp.group.className}</div>
-                  <div className={cn(DISPLAY, "mt-0.5 text-sm font-bold tabular-nums", T_MUTE)}>{nextUp.group.timeLabel}</div>
-                </div>
+              <>
+                <h2 className="focus-class">{nextUp.group.className}</h2>
+                <div className="focus-time">{nextUp.group.timeLabel}</div>
                 {nextMins != null && (
-                  <div className="flex flex-wrap items-baseline gap-x-1">
+                  <div className="focus-countdown">
                     {renderDur(nextMins)}
-                    <span className={cn("text-sm font-bold", T_MUTE)}>
-                      {nextUp.status === "live" ? (vi ? "nữa kết thúc" : "left") : vi ? "nữa bắt đầu" : "to start"}
+                    <span className="ml-2 text-xs font-semibold text-slate-400">
+                      {nextUp.status === "live" ? (vi ? "còn lại" : "remaining") : (vi ? "nữa bắt đầu" : "until start")}
                     </span>
                   </div>
                 )}
-              </div>
+                {nextOnline?.online && nextOnline.url && (
+                  <a href={nextOnline.url} target="_blank" rel="noopener noreferrer" className={cn(BTN_SUN, "mt-4 h-9 px-3 text-xs")}>
+                    <Video className="h-3.5 w-3.5" /> {vi ? "Vào lớp học" : "Join class"} <ExternalLink className="h-3 w-3 opacity-60" />
+                  </a>
+                )}
+              </>
             ) : (
-              <div className="flex items-center gap-4">
-                <div className={cn("grid h-16 w-16 shrink-0 place-items-center rounded-[22px] bg-white shadow-[0_4px_0_0_rgb(var(--d-line))]", T_INK)}>
-                  {todayShiftGroups.length === 0 ? <CalendarCheck2 className="h-7 w-7" /> : <CheckCheck className="h-7 w-7" />}
-                </div>
-                <div className="min-w-0">
-                  <div className={cn(DISPLAY, "text-xl font-extrabold leading-snug", T_DEEP)}>
-                    {todayShiftGroups.length === 0
-                      ? vi ? "Hôm nay không có ca học" : "No classes today"
-                      : vi ? "Đã xong các ca hôm nay" : "All done for today"}
-                  </div>
-                  <div className={cn("text-sm font-semibold", T_MUTE)}>
-                    {todayShiftGroups.length === 0
-                      ? vi ? "Một ngày nhẹ nhàng." : "A light day."
-                      : vi ? `${shiftsDone} ca đã kết thúc` : `${shiftsDone} classes finished`}
-                  </div>
-                </div>
+              <div className="mt-7">
+                <h2 className="max-w-xs font-['Manrope'] text-xl font-extrabold leading-snug text-white">
+                  {todayShiftGroups.length === 0 ? (vi ? "Hôm nay chưa có lịch dạy" : "No classes scheduled today") : (vi ? "Bạn đã hoàn thành lịch hôm nay" : "Today's classes are complete")}
+                </h2>
+                <p className="mt-2 text-xs font-medium text-slate-400">
+                  {todayShiftGroups.length === 0 ? (vi ? "Có thể xem lịch tuần hoặc chuẩn bị cho buổi tiếp theo." : "Review the week or prepare for the next session.") : `${shiftsDone} ${vi ? "ca đã kết thúc" : "sessions completed"}`}
+                </p>
               </div>
             )}
-
-            <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 border-t-2 border-dashed pt-4", B_LINE)}>
-              <div className="relative grid shrink-0 place-items-center">
-                <ProgressRing pct={todayPct} size={60} stroke={7} />
-                <span className={cn("absolute text-xs font-extrabold tabular-nums", T_DEEP)}>{todayPct}%</span>
-              </div>
-              <div className="min-w-[9rem] flex-1">
-                <div className={cn("whitespace-nowrap text-xs font-bold", T_MUTE)}>{vi ? "Điểm danh hôm nay" : "Today's attendance"}</div>
-                <div className={cn(DISPLAY, "whitespace-nowrap text-xl font-extrabold tabular-nums", T_DEEP)}>
-                  {todayPresentTotal}
-                  <span className={cn("text-sm font-bold", T_MUTE)}>
-                    /{todayTotalStudents} {vi ? "có mặt" : "present"}
-                  </span>
-                </div>
-              </div>
-              {todayShiftGroups.length > 0 && (
-                <button
-                  type="button"
-                  onClick={scrollToAttendance}
-                  className={cn(
-                    "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-xs font-extrabold text-white shadow-[0_3px_0_0_rgb(var(--d-ink-hover))] transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0.5 active:shadow-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]",
-                    BG_INK,
-                    SPRING,
-                  )}
-                >
-                  {vi ? "Điểm danh" : "Mark"}
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
           </div>
-        </div>
-      </section>
 
-      {/* ========== 2. LỊCH 7 NGÀY TỚI ========== */}
-      <section className={cn(CARD, "dash-rise p-4 sm:p-5")} style={rise(80)}>
-        <div className="flex flex-wrap items-center justify-between gap-3 px-1 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[color:rgb(var(--d-tint))] text-[color:rgb(var(--d-accent))]">
-              <CalendarDays className="h-5 w-5" />
+          <div className="focus-bottom">
+            <div className="relative grid shrink-0 place-items-center">
+              <ProgressRing pct={todayPct} size={54} stroke={6} />
+              <span className="absolute text-[11px] font-extrabold tabular-nums text-white">{todayPct}%</span>
             </div>
-            <div>
-              <div className={cn("text-[11px] font-extrabold uppercase tracking-[0.14em]", T_FAINT)}>{vi ? "Lịch dạy" : "Schedule"}</div>
-              <h2 className={cn(DISPLAY, "text-lg font-extrabold leading-tight", T_DEEP)}>{weekTitle}</h2>
+            <div className="min-w-0 flex-1">
+              <div className="focus-bottom-label">{vi ? "Điểm danh hôm nay" : "Today's attendance"}</div>
+              <div className="focus-bottom-value">{todayPresentTotal}<span className="ml-1 text-xs font-semibold text-slate-400">/ {todayTotalStudents} {vi ? "có mặt" : "present"}</span></div>
             </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className={cn("rounded-full px-3.5 py-1.5 text-xs font-extrabold tabular-nums", BG_SOFT2, T_INK)}>
-              {weekTotal} {vi ? "ca học" : "classes"}
-            </span>
-            <button type="button" aria-label={vi ? "Tuần trước" : "Previous week"} onClick={() => selectDate(addDays(selDate, -7))} className={NAV_BTN}>
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <button type="button" aria-label={vi ? "Tuần sau" : "Next week"} onClick={() => selectDate(addDays(selDate, 7))} className={NAV_BTN}>
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-7 gap-1.5 sm:gap-3">
-          {weekDays.map((d, i) => {
-            const active = d.date === selDay.date;
-            return (
-              <button
-                key={d.date}
-                type="button"
-                aria-pressed={active}
-                onClick={() => selectDate(d.date)}
-                className={cn(
-                  "flex flex-col items-center gap-1.5 rounded-[22px] border-2 px-1 py-2.5 transition-all duration-300 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)] sm:py-3.5",
-                  SPRING,
-                  active
-                    ? "-translate-y-1 scale-[1.04] border-[color:rgb(var(--d-ink))] bg-[color:rgb(var(--d-ink))] text-white shadow-[0_5px_0_0_rgb(var(--d-ink-hover)),0_18px_26px_-16px_rgb(var(--d-ink)/0.7)]"
-                    : "border-[color:rgb(var(--d-line))] bg-white shadow-[0_3px_0_0_rgb(var(--d-line))] hover:-translate-y-0.5 hover:bg-[color:rgb(var(--d-soft))]",
-                  d.date === todayStr && !active && "ring-2 ring-[#FFC145] ring-offset-2 ring-offset-white",
-                )}
-              >
-                <span className={cn("text-[10px] font-extrabold uppercase tracking-wide", active ? "text-white/85" : T_FAINT)}>
-                  {DOW_SHORT[d.dow]}
-                </span>
-                <span className={cn(DISPLAY, "text-xl font-extrabold leading-none tabular-nums sm:text-3xl", !active && T_DEEP)}>{d.day}</span>
-                <span className="flex h-1.5 items-center gap-0.5" aria-hidden>
-                  {d.sessions.slice(0, 4).map((s, k) => (
-                    <span key={`${s.key}-${k}`} className={cn("h-1.5 w-1.5 rounded-full", active ? "bg-[#FFC145]" : "bg-[color:rgb(var(--d-accent)/0.7)]")} />
-                  ))}
-                </span>
-                <span className={cn("text-[10px] font-bold tabular-nums", active ? "text-white/85" : T_MUTE)}>
-                  {d.sessions.length > 0 ? `${d.sessions.length} ${vi ? "ca" : "cls"}` : "—"}
-                </span>
+            {todayShiftGroups.length > 0 && (
+              <button type="button" onClick={scrollToAttendance} className="rounded-lg bg-white px-3 py-2 text-[11px] font-extrabold text-slate-900 transition hover:bg-indigo-50">
+                {vi ? "Điểm danh" : "Attendance"} <ArrowRight className="ml-1 inline h-3 w-3" />
               </button>
-            );
-          })}
-        </div>
+            )}
+          </div>
+        </aside>
+      </div>
 
-        <div className={cn("mt-4 flex flex-wrap items-center gap-2 rounded-3xl p-3", BG_SOFT)}>
-          {selDay.sessions.length === 0 ? (
-            <span className={cn("px-1 text-xs font-semibold", T_MUTE)}>
-              <span aria-hidden>🍃 </span>
-              {vi ? `Không có ca học ngày ${shortDate(selDay.date)}` : `No classes on ${shortDate(selDay.date)}`}
-            </span>
-          ) : (
-            selDay.sessions.map((s) => (
-              <span
-                key={s.key}
-                className={cn("inline-flex max-w-full items-center gap-2 rounded-full border-2 border-white bg-white py-1 pl-1 pr-3.5 text-xs shadow-[0_2px_0_0_rgb(var(--d-line))]")}
-              >
-                <span className={cn(DISPLAY, "shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-bold text-white", BG_INK)}>{s.start}</span>
-                <span className={cn("truncate font-bold", T_DEEP)}>{s.className}</span>
-              </span>
-            ))
-          )}
-        </div>
-      </section>
-
-      {/* ========== 3. ĐIỂM DANH NHANH theo ngày đang chọn (lưới thẻ lớn, mỗi ca một thẻ) ========== */}
-      <section id="diem-danh" className={cn(CARD, "dash-rise scroll-mt-4 space-y-5 p-5 sm:p-6")} style={rise(120)}>
+      {/* ========== ATTENDANCE WORKSPACE ========== */}
+          <div className="studio-content-grid">
+          <section id="diem-danh" className={cn("dashboard-panel attendance-workspace studio-attendance-main dash-rise scroll-mt-6 space-y-5", T_DEEP)} style={rise(120)}>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <div className="flex min-w-0 items-center gap-3.5">
-            <div
-              className="grid h-13 w-13 shrink-0 place-items-center rounded-[20px] text-[#FFC145] shadow-[0_4px_0_0_rgb(var(--d-ink-hover))]"
-              style={{ ...ICON_TILE_BG, width: 52, height: 52 }}
-            >
-              <UserCheck className="h-6 w-6" />
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-600">
+              <UserCheck className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <div className={cn("text-[11px] font-extrabold uppercase tracking-[0.14em]", T_FAINT)}><span className="first-letter:uppercase">{isViewToday ? (vi ? "Hôm nay" : "Today") : selDateLabel}</span></div>
@@ -2676,7 +2568,7 @@ export default function Dashboard() {
                 {viewPresentTotal}/{viewTotalStudents} {vi ? "có mặt" : "present"}
               </span>
               <Button onClick={handleSaveAllAttendance} disabled={savingAttendance} className={BTN_PRIMARY}>
-                <CheckCircle2 className="h-4 w-4 text-[#FFC145]" />
+                <CheckCircle2 className="h-4 w-4 text-[#F59E0B]" />
                 {savingAttendance ? (vi ? "Đang lưu..." : "Saving...") : vi ? "Lưu điểm danh" : "Save attendance"}
               </Button>
             </>
@@ -2705,7 +2597,12 @@ export default function Dashboard() {
             </Link>
           </div>
         ) : (
-          <div className="grid gap-4" style={SHIFT_GRID}>
+          <div className="attendance-session-list" style={SHIFT_GRID}>
+            <div className="attendance-table-head" aria-hidden="true">
+              <span>{vi ? "CA HỌC" : "SESSION"}</span>
+              <span>{vi ? "HỌC SINH · CHẠM ĐỂ ĐIỂM DANH" : "STUDENTS · TAP TO MARK"}</span>
+              <span className="text-right">{vi ? "THAO TÁC" : "ACTIONS"}</span>
+            </div>
             {viewShiftGroups.map((group, idx) => {
               const evId = group.event.id;
               const evKey = String(evId);
@@ -2723,29 +2620,14 @@ export default function Dashboard() {
               return (
                 <div
                   key={evKey}
-                  className={cn(
-                    "dash-rise flex flex-col overflow-hidden rounded-[28px] border-2 bg-white transition-all duration-300",
-                    st === "live"
-                      ? "border-emerald-300 shadow-[0_5px_0_0_#A7F3D0,0_26px_38px_-24px_rgba(16,185,129,0.6)]"
-                      : "border-[color:rgb(var(--d-line))] shadow-[0_5px_0_0_rgb(var(--d-line)),0_24px_38px_-28px_rgb(var(--d-ink)/0.4)] hover:-translate-y-1 hover:shadow-[0_7px_0_0_rgb(var(--d-line)),0_30px_42px_-26px_rgb(var(--d-ink)/0.5)]",
-                  )}
+                  className={cn("attendance-session-row dash-rise", st === "live" && "border-l-2 border-l-emerald-400")}
                   style={rise(140 + idx * 45)}
                 >
-                  {(st === "live" || isNext) && (
+                  {/* Thông tin ca học và trạng thái */}
+                  <div className="attendance-session-meta">
                     <div
-                      aria-hidden
-                      className={cn(
-                        "h-1.5 w-full",
-                        st === "live" ? "bg-gradient-to-r from-emerald-300 to-emerald-500" : "bg-gradient-to-r from-[#FFC145] to-[#FF9A6B]",
-                      )}
-                    />
-                  )}
-
-                  {/* Đầu thẻ: ô giờ lớn · tên lớp + trạng thái · vòng tròn số có mặt */}
-                  <div className="flex items-start gap-3.5 p-4">
-                    <div
-                      className="grid h-16 w-[4.5rem] shrink-0 place-items-center rounded-[20px] text-white shadow-[0_4px_0_0_rgba(0,0,0,0.12)]"
-                      style={st === "done" ? DONE_TILE_BG : ICON_TILE_BG}
+                      className="attendance-time grid h-16 w-[4.5rem] shrink-0 place-items-center rounded-[20px] text-white"
+                      style={st === "done" ? DONE_TILE_BG : { background: "#252B46" }}
                     >
                       {group.event.start_time ? (
                         <div className="text-center leading-none">
@@ -2755,7 +2637,7 @@ export default function Dashboard() {
                           )}
                         </div>
                       ) : (
-                        <CalendarCheck2 className="h-5 w-5 text-[#FFC145]" />
+                        <CalendarCheck2 className="h-5 w-5 text-[#F59E0B]" />
                       )}
                     </div>
 
@@ -2777,7 +2659,7 @@ export default function Dashboard() {
                           </span>
                         )}
                         {isNext && (
-                          <span className="rounded-full bg-[#FFC145]/25 px-2.5 py-0.5 text-[11px] font-extrabold text-[#9A5B00] ring-1 ring-[#FFC145]/60">
+                          <span className="rounded-full bg-[#F59E0B]/25 px-2.5 py-0.5 text-[11px] font-extrabold text-[#9A5B00] ring-1 ring-[#F59E0B]/60">
                             {vi ? "Tiếp theo" : "Up next"}
                           </span>
                         )}
@@ -2791,7 +2673,7 @@ export default function Dashboard() {
                   </div>
 
                   {/* Học sinh: chạm để đánh dấu có mặt */}
-                  <div className={cn("flex-1 border-t-2 border-dashed p-3.5", B_LINE, BG_SOFT)}>
+                  <div className="attendance-student-list">
                     {total === 0 ? (
                       <span className={cn("text-xs font-semibold", T_MUTE)}>{vi ? "Lớp chưa có học sinh" : "No students enrolled"}</span>
                     ) : (
@@ -2806,7 +2688,7 @@ export default function Dashboard() {
                               aria-pressed={isPresent}
                               onClick={() => toggleStudentAttendance(evId, student.id)}
                               className={cn(
-                                "inline-flex min-h-10 select-none items-center gap-2 rounded-full border-2 py-0.5 pl-0.5 pr-3.5 text-sm font-bold transition-all duration-200 active:scale-90 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]",
+                                "attendance-student-chip inline-flex min-h-10 select-none items-center gap-2 rounded-full border-2 py-0.5 pl-0.5 pr-3.5 text-sm font-bold transition-all duration-200 active:scale-90 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.3)]",
                                 SPRING,
                                 isPresent
                                   ? "dash-pop border-transparent"
@@ -2835,7 +2717,7 @@ export default function Dashboard() {
 
                   {/* Chân thẻ: có mặt cả ca · nhật ký học tập · vào lớp online */}
                   {(total > 0 || online.online) && (
-                    <div className={cn("flex flex-wrap items-center gap-2 border-t-2 border-dashed px-3.5 py-3", B_LINE)}>
+                    <div className="attendance-session-actions">
                       {total > 0 && (
                         <button type="button" onClick={() => setShiftAllAttendance(group, !allPresent)} className={PILL_BTN}>
                           <CheckCheck className={cn("h-3.5 w-3.5", T_MUTE)} />
@@ -2919,7 +2801,7 @@ export default function Dashboard() {
                 style={{ backgroundImage: "linear-gradient(180deg, rgb(var(--d-hero-a)/0.6) 0%, #ffffff 100%)" }}
               >
                 <DialogTitle className={cn("flex items-center gap-2 text-lg font-extrabold", DISPLAY, T_DEEP)}>
-                  <span className="grid h-8 w-8 place-items-center rounded-xl text-[#FFC145]" style={ICON_TILE_BG}>
+                  <span className="grid h-8 w-8 place-items-center rounded-xl text-[#F59E0B]" style={ICON_TILE_BG}>
                     <BookOpen className="h-4 w-4" />
                   </span>
                   {vi ? "Nhật ký học tập" : "Learning log"}
@@ -2942,7 +2824,7 @@ export default function Dashboard() {
                     {vi ? "Đóng" : "Close"}
                   </Button>
                   <Button onClick={handleSaveAllAttendance} disabled={savingAttendance} className={BTN_PRIMARY}>
-                    <CheckCircle2 className="h-4 w-4 text-[#FFC145]" />
+                    <CheckCircle2 className="h-4 w-4 text-[#F59E0B]" />
                     {savingAttendance ? (vi ? "Đang lưu..." : "Saving...") : vi ? "Lưu điểm danh" : "Save attendance"}
                   </Button>
                 </div>
@@ -2953,11 +2835,11 @@ export default function Dashboard() {
       </Dialog>
 
       {/* ========== 3b. TÍNH HỌC PHÍ ĐẾN NGÀY (phần riêng, không phụ thuộc bộ lọc thời gian bên dưới) ========== */}
-      <section id="tinh-hoc-phi" className={cn(CARD, "dash-rise scroll-mt-4 p-5 sm:p-6")} style={rise(160)}>
+          <section id="tinh-hoc-phi" className={cn("dashboard-panel tuition-calculator studio-tuition-side dash-rise scroll-mt-6", T_DEEP)} style={rise(160)}>
         <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
           <div className="space-y-4 lg:col-span-5">
             <div className="flex items-center gap-3">
-              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-[20px] text-[#FFC145] shadow-[0_4px_0_0_rgb(var(--d-ink-hover))]" style={ICON_TILE_BG}>
+              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-[20px] text-[#F59E0B] shadow-[0_4px_0_0_rgb(var(--d-ink-hover))]" style={ICON_TILE_BG}>
                 <Calculator className="h-5 w-5" />
               </div>
               <div className="min-w-0">
@@ -3024,13 +2906,13 @@ export default function Dashboard() {
               </button>
             </div>
             <div
-              className="relative flex flex-col gap-5 overflow-hidden rounded-[28px] border-2 border-white/30 p-5 text-white shadow-[0_5px_0_0_rgb(var(--d-ink-hover)),0_26px_40px_-26px_rgb(var(--d-ink)/0.7)]"
+              className="tuition-total-panel relative flex flex-col gap-5 overflow-hidden rounded-[28px] border-2 border-white/30 p-5 text-white"
               style={DEEP_BG}
             >
               <div aria-hidden className="pointer-events-none absolute inset-0" style={DOT_LIGHT_BG} />
-              <div aria-hidden className="dash-aurora-b pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-[#FFC145]/30 blur-3xl" />
+              <div aria-hidden className="dash-aurora-b pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-[#F59E0B]/30 blur-3xl" />
               <Calculator aria-hidden className="pointer-events-none absolute -bottom-8 -right-6 h-32 w-32 -rotate-12 text-white/10" />
-              <Star aria-hidden className="dash-twinkle pointer-events-none absolute right-5 top-5 h-5 w-5 fill-[#FFC145] text-[#FFC145]" />
+              <Star aria-hidden className="dash-twinkle pointer-events-none absolute right-5 top-5 h-5 w-5 fill-[#F59E0B] text-[#F59E0B]" />
               <div className="relative space-y-1.5">
                 <div className="text-sm font-bold text-white/85">
                   {vi ? "Tổng học phí đến" : "Total tuition until"}{" "}
@@ -3161,9 +3043,9 @@ export default function Dashboard() {
         </div>
       </section>
 
-      {/* ========== 4. TỔNG QUAN THEO KỲ LỌC (bento) ========== */}
-      <section className="space-y-4">
-        <div className={cn(CARD, "dash-rise flex flex-col gap-4 p-4 sm:p-5 xl:flex-row xl:items-center xl:justify-between")} style={rise(60)}>
+      {/* ========== FINANCE & PERFORMANCE ANALYTICS ========== */}
+          <section id="analytics" className="finance-workspace space-y-4 scroll-mt-6">
+        <div className={cn("finance-toolbar dash-rise flex flex-col gap-4 p-4 sm:p-5 xl:flex-row xl:items-center xl:justify-between")} style={rise(60)}>
           <div className="flex items-center gap-3">
             <div className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-[20px]", BG_SOFT2, T_INK)}>
               <CalendarRange className="h-5 w-5" />
@@ -3202,17 +3084,17 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-12">
-          {/* A. Thẻ kẹo lớn: học phí dự kiến trong kỳ (cố định) + phân bổ theo ngày thu */}
+        <div className="finance-grid grid gap-4 sm:grid-cols-2 lg:grid-cols-12">
+          {/* A. Thẻ trọng tâm: học phí dự kiến trong kỳ + phân bổ theo ngày thu */}
           <Spot
             tint="rgba(255,255,255,0.18)"
-            className="dash-rise relative flex min-h-[22rem] flex-col justify-between gap-8 overflow-hidden rounded-[36px] border-2 border-white/30 p-6 text-white shadow-[0_6px_0_0_rgb(var(--d-ink-hover)),0_32px_54px_-28px_rgb(var(--d-ink)/0.75)] sm:col-span-2 sm:p-7 lg:col-span-5 lg:row-span-2"
+            className="finance-feature-card dash-feature-card dash-rise relative flex min-h-[22rem] flex-col justify-between gap-8 overflow-hidden rounded-[36px] border-2 border-white/30 p-6 text-white sm:col-span-2 sm:p-7 lg:col-span-5 lg:row-span-2"
             style={{ ...DEEP_BG, ...rise(100) }}
           >
             <div aria-hidden className="pointer-events-none absolute inset-0" style={DOT_LIGHT_BG} />
-            <div aria-hidden className="dash-aurora-b pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-[#FFC145]/35 blur-[80px]" />
+            <div aria-hidden className="dash-aurora-b pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-[#F59E0B]/35 blur-[80px]" />
             <div aria-hidden className="dash-aurora-a pointer-events-none absolute -bottom-24 -left-16 h-60 w-60 rounded-full bg-[color:rgb(var(--d-glow-a)/0.4)] blur-[80px]" />
-            <Star aria-hidden className="dash-float pointer-events-none absolute right-[18%] top-[30%] h-6 w-6 fill-[#FFC145] text-[#FFC145]" />
+            <Star aria-hidden className="dash-float pointer-events-none absolute right-[18%] top-[30%] h-6 w-6 fill-[#F59E0B] text-[#F59E0B]" />
             <Heart aria-hidden className="dash-float-slow pointer-events-none absolute bottom-[34%] right-[8%] h-5 w-5 fill-white/70 text-white/70" />
 
             <div className="relative flex items-start justify-between gap-3">
@@ -3462,12 +3344,9 @@ export default function Dashboard() {
             )}
           </Spot>
 
-          {/* E. Ba thẻ đếm gọn */}
-          {renderCounter("students", "/students", vi ? "Học sinh hoạt động" : "Active students", activeStudents, vi ? `/ ${students.length} học sinh` : `of ${students.length}`, Users, 320)}
-          {renderCounter("classes", "/classes", vi ? "Lớp có hoạt động" : "Active classes", activeClasses, vi ? `/ ${(classes.data || []).length} lớp` : `of ${(classes.data || []).length}`, GraduationCap, 360)}
-          {renderCounter("payments", "/students", vi ? "Số lần thanh toán" : "Payments count", paymentsCount, vi ? "trong khoảng chọn" : "in range", CalendarClock, 400)}
         </div>
       </section>
+          </div>
 
       {/* ========== THANH LƯU NỔI: chỉ hiện khi còn thay đổi chưa lưu ========== */}
       {hasPending && (
@@ -3479,8 +3358,8 @@ export default function Dashboard() {
           >
             <div className="flex min-w-0 items-center gap-3">
               <span className="relative grid h-3 w-3 shrink-0 place-items-center">
-                <span className="absolute h-3 w-3 animate-ping rounded-full bg-[#FFC145]/60 motion-reduce:animate-none" />
-                <span className="h-2.5 w-2.5 rounded-full bg-[#FFC145]" />
+                <span className="absolute h-3 w-3 animate-ping rounded-full bg-[#F59E0B]/60 motion-reduce:animate-none" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#F59E0B]" />
               </span>
               <div className="min-w-0">
                 <div className={cn(DISPLAY, "truncate text-sm font-bold")}>{vi ? "Có thay đổi chưa lưu" : "You have unsaved changes"}</div>
@@ -3728,38 +3607,33 @@ export default function Dashboard() {
             style={{ backgroundImage: "linear-gradient(180deg, rgb(var(--d-hero-a)/0.6) 0%, #ffffff 100%)" }}
           >
             <DialogTitle className={cn("flex items-center gap-2 text-lg font-extrabold", DISPLAY, T_DEEP)}>
-              <span className="grid h-8 w-8 place-items-center rounded-xl text-[#FFC145]" style={ICON_TILE_BG}>
+              <span className="grid h-8 w-8 place-items-center rounded-xl text-[#F59E0B]" style={ICON_TILE_BG}>
                 <Palette className="h-4 w-4" />
               </span>
               {vi ? "Màu chủ đạo" : "Theme color"}
             </DialogTitle>
             <p className={cn("text-xs font-semibold leading-relaxed", T_MUTE)}>
               {vi
-                ? "Chọn một màu, cả trang đổi theo ngay: phần chào, nút, biểu đồ và các quầng sáng."
-                : "Pick one color and the whole page follows: greeting, buttons, charts and glows."}
+                ? "Chọn màu nhấn cho nút thao tác, trạng thái đang chọn và biểu đồ trong không gian quản lý."
+                : "Choose an accent for actions, selected states and charts across the workspace."}
             </p>
           </DialogHeader>
 
           <div className="dash-scroll min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
             {/* Xem trước trực tiếp */}
-            <div className={cn("relative isolate overflow-hidden rounded-3xl border-2 border-white p-4 shadow-[0_4px_0_0_rgb(var(--d-line)),0_20px_30px_-20px_rgb(var(--d-ink)/0.5)]", T_DEEP)} style={HERO_BG}>
-              <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-                <div className="absolute -left-10 -top-12 h-32 w-32 rounded-full bg-[color:rgb(var(--d-glow-a)/0.55)] blur-3xl" />
-                <div className="absolute -right-8 -top-6 h-28 w-28 rounded-full bg-[#FFD98A]/70 blur-3xl" />
-                <div className="absolute -bottom-14 left-1/3 h-28 w-28 rounded-full bg-[color:rgb(var(--d-glow-c)/0.5)] blur-3xl" />
-              </div>
+            <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-4 text-slate-900" style={{ borderTop: `3px solid ${brand}` }}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className={cn(DISPLAY, "truncate text-xl font-extrabold leading-tight")}>
                     {greeting}, <span className={T_INK}>{displayName}</span>
                   </div>
-                  <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border-2 border-[#FFE3A6] bg-[#FFF3D1] px-3 py-1 text-[11px] font-extrabold text-[#7A4500]">
-                    <Hourglass className="h-3 w-3 text-[#E08A00]" />
-                    {vi ? "Chưa thu · 3 HS" : "Unpaid · 3 students"}
+                  <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] font-bold text-amber-800">
+                    {unpaidStudentCount > 0 ? <Hourglass className="h-3 w-3 text-amber-700" /> : <CheckCircle2 className="h-3 w-3 text-emerald-700" />}
+                    {unpaidStudentCount > 0 ? `${vi ? "Chưa thu" : "Unpaid"} · ${unpaidStudentCount} ${vi ? "HS" : "students"}` : (vi ? "Đã thu đủ học phí" : "All tuition collected")}
                   </div>
                 </div>
-                <span className="inline-flex h-11 items-center gap-2 rounded-full px-5 text-sm font-extrabold text-white shadow-[0_4px_0_0_rgb(var(--d-ink-hover))]" style={ICON_TILE_BG}>
-                  <CheckCircle2 className="h-4 w-4 text-[#FFC145]" />
+                <span className="inline-flex h-10 items-center gap-2 rounded-xl px-4 text-xs font-bold text-white" style={{ background: brand }}>
+                  <CheckCircle2 className="h-4 w-4" />
                   {vi ? "Lưu điểm danh" : "Save attendance"}
                 </span>
               </div>
@@ -3815,7 +3689,7 @@ export default function Dashboard() {
                   value={brandDraft}
                   maxLength={7}
                   spellCheck={false}
-                  placeholder="#EC4899"
+                  placeholder="#70923F"
                   aria-label={vi ? "Mã màu" : "Color code"}
                   className={cn("h-12 w-32 font-mono uppercase", LOG_FIELD)}
                   onChange={(e) => {
@@ -3834,7 +3708,7 @@ export default function Dashboard() {
                 </span>
               </div>
               {brandDraft.trim() !== "" && !normalizeHex(brandDraft) && (
-                <p className="mt-1.5 text-xs font-bold text-rose-600">{vi ? "Mã màu gồm 6 ký tự, ví dụ #EC4899" : "A color code has 6 characters, e.g. #EC4899"}</p>
+                <p className="mt-1.5 text-xs font-bold text-rose-600">{vi ? "Mã màu gồm 6 ký tự, ví dụ #625BF6" : "A color code has 6 characters, e.g. #70923F"}</p>
               )}
               <p className={cn("mt-2 text-[11px] font-semibold leading-relaxed", T_FAINT)}>
                 {vi
@@ -4008,6 +3882,8 @@ export default function Dashboard() {
           </div>
         </DialogContent>
       </Dialog>
+        </main>
+      </div>
     </div>
   );
 }
