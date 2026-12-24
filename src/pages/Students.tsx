@@ -36,33 +36,33 @@ import ColorPickerButton, { colorOf, useColorDraft } from "@/components/Colorpic
    - Phần chào là khối mận đậm có ba quầng sáng aurora trôi chậm, kèm thẻ kính mờ thống kê nhanh.
    - Thẻ học sinh bo tròn lớn, có ánh sáng đi theo con trỏ chuột (spotlight) mang màu riêng của từng học sinh.
    - Thẻ và khối xuất hiện lần lượt từng cái; mọi chuyển động tắt khi người dùng bật "giảm chuyển động".
-   Bảng màu: mận đậm #3B1553 · hổ phách #FFB547 · tím hồng cho aurora.
+   Bảng màu: mận đậm rgb(var(--pg)) · hổ phách #FFB547 · tím hồng cho aurora.
    Màu của từng học sinh (do người dùng chọn) vẫn là điểm nhấn chính: vạch màu trên thẻ, avatar đặc, nền thẻ phủ sắc rất nhạt. */
 const FONT = "font-['Be_Vietnam_Pro',sans-serif]";
 // Số đếm dùng chữ đơn cách (mono) cho cảm giác "bảng điều khiển"
 const MONO = "font-['JetBrains_Mono',ui-monospace,monospace]";
 const CARD =
-  "rounded-[28px] border border-zinc-200/70 bg-white shadow-[0_1px_2px_rgba(59,21,83,0.04),0_18px_44px_-22px_rgba(59,21,83,0.22)]";
+  "rounded-[28px] border border-zinc-200/70 bg-white shadow-[0_1px_2px_rgb(var(--pg)/0.04),0_18px_44px_-22px_rgb(var(--pg)/0.22)]";
 // Kính mờ đặt trên nền mận đậm / aurora
 const GLASS = "border border-white/15 bg-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xl";
 const CHIP = "inline-flex h-9 items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 text-sm font-medium text-white backdrop-blur-md";
 const PILL = "inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-700";
 const FIELD =
-  "h-10 rounded-full border-zinc-200 bg-white text-sm shadow-none placeholder:text-zinc-400 focus-visible:border-[#3B1553] focus-visible:ring-2 focus-visible:ring-[#3B1553]/10";
+  "h-10 rounded-full border-zinc-200 bg-white text-sm shadow-none placeholder:text-zinc-400 focus-visible:border-[color:rgb(var(--pg)/1)] focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--pg)/0.1)]";
 const ICON_BTN = "relative z-20 h-8 w-8 rounded-lg text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900";
-const PRIMARY = "h-10 shrink-0 gap-2 rounded-xl bg-[#3B1553] px-4 text-sm font-semibold text-white shadow-md shadow-[#3B1553]/25 hover:bg-[#521F70]";
+const PRIMARY = "h-10 shrink-0 gap-2 rounded-xl bg-[color:rgb(var(--pg)/1)] px-4 text-sm font-semibold text-white shadow-md shadow-[color:rgb(var(--pg)/0.25)] hover:bg-[color:rgb(var(--pg)/1)]";
 const SEG = "flex w-fit max-w-full flex-wrap gap-0.5 rounded-3xl bg-zinc-100 p-1";
 const segBtn = (active: boolean) =>
   cn(
-    "h-8 shrink-0 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B1553]/30",
-    active ? "bg-[#3B1553] text-white shadow-sm" : "text-zinc-500 hover:text-zinc-900",
+    "h-8 shrink-0 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--pg)/0.3)]",
+    active ? "bg-[color:rgb(var(--pg)/1)] text-white shadow-sm" : "text-zinc-500 hover:text-zinc-900",
   );
 
 // Nền gradient mận đậm (phần chào)
 const HERO_BG: CSSProperties = {
-  backgroundImage: "linear-gradient(140deg, #1F0A30 0%, #3B1553 52%, #5A2179 100%)",
+  backgroundImage: "linear-gradient(140deg, rgb(var(--pg-deep)) 0%, rgb(var(--pg)) 52%, rgb(var(--pg)) 100%)",
 };
-const ICON_TILE_BG: CSSProperties = { backgroundImage: "linear-gradient(145deg, #3B1553 0%, #6B2A8F 100%)" };
+const ICON_TILE_BG: CSSProperties = { backgroundImage: "linear-gradient(145deg, rgb(var(--pg)) 0%, rgb(var(--pg)) 100%)" };
 // Lưới chấm mờ phủ lên nền mận đậm, mờ dần về phía góc trái dưới
 const DOT_BG: CSSProperties = {
   backgroundImage: "radial-gradient(rgba(255,255,255,0.16) 1px, transparent 1px)",
@@ -100,7 +100,7 @@ const inkOn = (c: string) => {
   if (!m) return "#ffffff";
   const n = parseInt(m[1], 16);
   const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-  return lum > 170 ? "#3B1553" : "#ffffff";
+  return lum > 170 ? "rgb(var(--pg))" : "#ffffff";
 };
 // Ô màu đặc, có quầng sáng cùng màu để nổi bật
 const solid = (c: string): CSSProperties => ({
@@ -156,7 +156,7 @@ function CountNum({ value }: { value: number }) {
 function Spot({
   className,
   children,
-  tint = "rgba(139,63,208,0.10)",
+  tint = "rgb(var(--pg)/0.10)",
   style,
 }: {
   className?: string;
@@ -214,7 +214,7 @@ function ProgressRing({ pct, size = 56, stroke = 5, id = "stu-ring" }: { pct: nu
   );
 }
 
-export default function Students() {
+function StudentsBase() {
   const { t, user } = useApp();
   const qc = useQueryClient();
   const confirm = useConfirm();
@@ -382,7 +382,7 @@ export default function Students() {
 
   const title = t.students || "Danh sách học sinh";
   const previewStudents = enrichedStudents.slice(0, 5);
-  const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B1553] focus-visible:ring-offset-2 focus-visible:ring-offset-white";
+  const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--pg)/1)] focus-visible:ring-offset-2 focus-visible:ring-offset-white";
 
   return (
     <div className={cn("mx-auto max-w-7xl space-y-5 pb-12", FONT)}>
@@ -390,7 +390,7 @@ export default function Students() {
 
       {/* ========== PHẦN CHÀO (aurora) + THỐNG KÊ NHANH ========== */}
       <section
-        className="dash-rise relative isolate overflow-hidden rounded-[36px] p-6 text-white shadow-[0_30px_60px_-30px_rgba(59,21,83,0.85)] sm:p-9"
+        className="dash-rise relative isolate overflow-hidden rounded-[36px] p-6 text-white shadow-[0_30px_60px_-30px_rgb(var(--pg)/0.85)] sm:p-9"
         style={HERO_BG}
       >
         <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
@@ -418,7 +418,7 @@ export default function Students() {
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 onClick={openCreate}
-                className="h-10 gap-2 rounded-full bg-[#FFB547] px-5 text-sm font-semibold text-[#3B1553] shadow-sm shadow-[#FFB547]/40 hover:bg-[#ffa726] focus-visible:ring-2 focus-visible:ring-white/60"
+                className="h-10 gap-2 rounded-full bg-[#FFB547] px-5 text-sm font-semibold text-[color:rgb(var(--pg)/1)] shadow-sm shadow-[#FFB547]/40 hover:bg-[#ffa726] focus-visible:ring-2 focus-visible:ring-white/60"
               >
                 <Plus className="h-4 w-4" strokeWidth={2.5} /> {t.addStudent || "Thêm học sinh"}
               </Button>
@@ -450,14 +450,14 @@ export default function Students() {
                     <span
                       key={s.id}
                       title={s.displayName}
-                      className="grid h-8 w-8 place-items-center rounded-full text-[11px] font-semibold ring-2 ring-[#3B1553]"
+                      className="grid h-8 w-8 place-items-center rounded-full text-[11px] font-semibold ring-2 ring-[color:rgb(var(--pg)/1)]"
                       style={solid(accentOf(s))}
                     >
                       {s.initial}
                     </span>
                   ))}
                   {stats.total > previewStudents.length && (
-                    <span className="grid h-8 min-w-8 place-items-center rounded-full bg-white/15 px-1.5 text-[11px] font-semibold ring-2 ring-[#3B1553]">
+                    <span className="grid h-8 min-w-8 place-items-center rounded-full bg-white/15 px-1.5 text-[11px] font-semibold ring-2 ring-[color:rgb(var(--pg)/1)]">
                       +{stats.total - previewStudents.length}
                     </span>
                   )}
@@ -552,7 +552,7 @@ export default function Students() {
       {/* ========== NỘI DUNG ========== */}
       {filteredStudents.length === 0 ? (
         <div className={cn(CARD, "dash-rise flex flex-col items-center gap-4 border-dashed border-zinc-300 p-12 text-center")} style={rise(120)}>
-          <div className="grid h-14 w-14 place-items-center rounded-2xl text-[#FFB547] shadow-lg shadow-[#3B1553]/20" style={ICON_TILE_BG}>
+          <div className="grid h-14 w-14 place-items-center rounded-2xl text-[#FFB547] shadow-lg shadow-[color:rgb(var(--pg)/0.2)]" style={ICON_TILE_BG}>
             <Users className="h-6 w-6" />
           </div>
           <div className="space-y-1">
@@ -571,7 +571,7 @@ export default function Students() {
               <div key={st.id} className="dash-rise group relative" style={rise(120 + Math.min(i, 11) * 40)}>
                 <Spot
                   tint={`color-mix(in srgb, ${accent} 22%, transparent)`}
-                  className="flex h-full flex-col gap-5 overflow-hidden rounded-[28px] border p-5 pt-6 transition-shadow duration-200 group-hover:shadow-[0_2px_4px_rgba(59,21,83,0.05),0_22px_44px_-18px_rgba(59,21,83,0.3)]"
+                  className="flex h-full flex-col gap-5 overflow-hidden rounded-[28px] border p-5 pt-6 transition-shadow duration-200 group-hover:shadow-[0_2px_4px_rgb(var(--pg)/0.05),0_22px_44px_-18px_rgb(var(--pg)/0.3)]"
                   style={{ background: wash(accent, 6), borderColor: wash(accent, 38) }}
                 >
                   <div className="absolute inset-x-0 top-0 h-1.5" style={{ background: accent }} />
@@ -637,7 +637,7 @@ export default function Students() {
 
                   <div className="relative mt-auto flex items-end justify-between gap-3">
                     {st.studentClasses.length === 0 ? <span className="text-xs text-zinc-400">Chưa tham gia lớp nào</span> : classChips(st)}
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/80 text-zinc-400 ring-1 ring-zinc-200/70 transition-colors duration-200 group-hover:bg-[#3B1553] group-hover:text-[#FFB547] group-hover:ring-transparent">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/80 text-zinc-400 ring-1 ring-zinc-200/70 transition-colors duration-200 group-hover:bg-[color:rgb(var(--pg)/1)] group-hover:text-[#FFB547] group-hover:ring-transparent">
                       <ArrowUpRight className="h-4 w-4" />
                     </span>
                   </div>
@@ -720,6 +720,49 @@ export default function Students() {
         }}
         student={selectedStudent}
       />
+    </div>
+  );
+}
+
+// Giao diện đồng bộ với Dashboard (lấy đúng màu đã chọn ở Dashboard)
+function themeCss() {
+  let hex = "#5B4BDB";
+  try {
+    const v = JSON.parse(window.localStorage.getItem("dashboard-brand-color") || "null");
+    if (/^#[0-9a-f]{6}$/i.test(v?.c)) hex = v.c;
+  } catch { /* dùng màu mặc định */ }
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (h * 60 + 360) % 360;
+  const l0 = (max + min) / 2;
+  const s0 = d ? d / (1 - Math.abs(2 * l0 - 1)) : 0;
+  const s = s0 < 0.08 ? s0 : Math.min(0.9, Math.max(0.58, s0));
+  const l = Math.min(0.46, Math.max(0.28, l0));
+  const rgb = (li: number) => [0, 8, 4].map((n) => {
+    const k = (n + h / 30) % 12;
+    return Math.round(255 * (li - s * Math.min(li, 1 - li) * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  }).join(" ");
+  return `@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&display=swap');
+:root{--pg:${rgb(l)};--pg-deep:${rgb(l - 0.07)}}
+.pg-theme{font-family:'Be Vietnam Pro',sans-serif;color:#1c1b33}
+.pg-theme>div{background:transparent!important;max-width:1600px!important}
+.pg-theme h1,.pg-theme h2,.pg-theme h3{font-family:'Bricolage Grotesque',sans-serif}
+.pg-theme h1{font-size:clamp(30px,4vw,52px)!important;letter-spacing:-.025em}
+.pg-theme h1 .bg-clip-text{background:none;color:inherit}
+.pg-theme [class*="dash-aurora"],.pg-theme .dash-spot-glow,.pg-theme .dash-spot [class*="blur-3xl"]{display:none!important}
+.pg-theme [class*="shadow-"]:not(:focus-visible){box-shadow:none!important}
+.pg-theme [class*="rounded-[2"],.pg-theme [class*="rounded-[3"]{border-radius:28px!important}
+.pg-theme section.bg-white{border-color:transparent}
+.pg-theme button.rounded-xl,.pg-theme input{border-radius:999px}`;
+}
+
+export default function Students(props: any) {
+  return (
+    <div className="pg-theme">
+      <style>{themeCss()}</style>
+      <StudentsBase {...props} />
     </div>
   );
 }
