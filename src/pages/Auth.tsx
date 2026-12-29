@@ -1,30 +1,10 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useNavigate, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import {
-  Plus,
-  Trash2,
-  Calendar,
-  MapPin,
-  School,
-  X,
-  ArrowRight,
-  MessageSquare,
-  Check,
-  Phone,
-  MessageCircle,
-  Video,
-  FileText,
-  CalendarDays,
-  Receipt,
-  GraduationCap,
-  ArrowUpRight,
-  CheckCircle2,
-  Users,
-} from "lucide-react";
+import { Plus, Trash2, MapPin, X, Check, Phone, MessageCircle, Receipt, Menu, Play } from "lucide-react";
 import { toast } from "sonner";
 import { resolveStudentColor } from "@/lib/studentColor";
 import { cn } from "@/lib/utils";
@@ -33,8 +13,12 @@ import { cn } from "@/lib/utils";
    NỘI DUNG TRANG: sửa ở đây, không cần đụng vào phần giao diện bên dưới.
    Lưu ý: số liệu (stats) và cảm nhận (FEEDBACKS) đang là nội dung mẫu.
    Hãy thay bằng số liệu và lời nhận xét thật của lớp bạn trước khi đăng công khai.
-   Thông tin liên hệ để trống thì phần đó tự ẩn.
+   Thông tin liên hệ để trống, hoặc stats / FEEDBACKS để mảng rỗng [], thì phần đó tự ẩn.
    ===================================================================== */
+
+// MÀU CHỦ ĐẠO: đổi một dòng này là cả trang đổi theo. Nên chọn màu đậm để chữ dễ đọc.
+const BRAND = "#86235F"; // màu mận
+
 const SITE = {
   brand: "Apex Academy",
   stats: [
@@ -58,10 +42,10 @@ const SITE = {
 };
 
 const FEATURES = [
-  { icon: Video, title: "Vào lớp học trực tuyến", body: "Tham gia lớp Live đúng lịch, có video xem lại khi cần ôn." },
-  { icon: FileText, title: "Bài tập và đề thi online", body: "Làm bài ngay trên hệ thống, nộp xong xem được kết quả và lời giải chi tiết." },
-  { icon: CalendarDays, title: "Lịch học rõ ràng", body: "Xem các ca học trong tuần của từng lớp, không lo nhầm giờ." },
-  { icon: Receipt, title: "Học phí minh bạch", body: "Học phí từng lớp được công khai, hóa đơn cập nhật ngay trong tài khoản." },
+  { id: "live", title: "Vào lớp học trực tuyến", body: "Tham gia lớp Live đúng lịch, có video xem lại khi cần ôn." },
+  { id: "exam", title: "Bài tập và đề thi online", body: "Làm bài ngay trên hệ thống, nộp xong xem được kết quả và lời giải chi tiết." },
+  { id: "schedule", title: "Lịch học rõ ràng", body: "Xem các ca học trong tuần của từng lớp, không lo nhầm giờ." },
+  { id: "fee", title: "Học phí minh bạch", body: "Học phí từng lớp được công khai, hóa đơn cập nhật ngay trong tài khoản." },
 ];
 
 const STEPS = [
@@ -80,6 +64,8 @@ const GRADES = [
     tint: "#EEF0FF",
     ink: "#2E2A9E",
     goal: "Làm quen cách học bậc THPT và xây nền vững cho cả ba năm, hiểu bản chất thay vì học thuộc dạng bài.",
+    formula: <>a² = b² + c² − 2bc·cos A</>,
+    formulaName: "Định lý côsin",
     topics: ["Mệnh đề và tập hợp", "Bất phương trình bậc nhất hai ẩn", "Hệ thức lượng trong tam giác", "Vectơ", "Số đặc trưng của mẫu số liệu", "Hàm số, đồ thị và ứng dụng", "Tọa độ trong mặt phẳng", "Đại số tổ hợp", "Xác suất cổ điển"],
   },
   {
@@ -89,6 +75,8 @@ const GRADES = [
     tint: "#FDEBE5",
     ink: "#9E3414",
     goal: "Mở rộng sang lượng giác, giới hạn, đạo hàm và hình học không gian, những phần là nền cho năm lớp 12.",
+    formula: <>(sin x)′ = cos x</>,
+    formulaName: "Đạo hàm của hàm số lượng giác",
     topics: ["Hàm số lượng giác và phương trình lượng giác", "Dãy số, cấp số cộng, cấp số nhân", "Mẫu số liệu ghép nhóm", "Quan hệ song song trong không gian", "Giới hạn và hàm số liên tục", "Hàm số mũ và hàm số lôgarit", "Quan hệ vuông góc trong không gian", "Các quy tắc tính xác suất", "Đạo hàm"],
   },
   {
@@ -98,6 +86,13 @@ const GRADES = [
     tint: "#E3F6F2",
     ink: "#0B6B5E",
     goal: "Ôn trọng tâm theo cấu trúc đề tốt nghiệp THPT và luyện các câu phân loại để lấy điểm 9 trở lên.",
+    formula: (
+      <>
+        ∫<sub className="text-xs not-italic">a</sub>
+        <sup className="text-xs not-italic">b</sup> f(x) dx = F(b) − F(a)
+      </>
+    ),
+    formulaName: "Công thức Newton – Leibniz",
     topics: ["Ứng dụng đạo hàm, khảo sát hàm số", "Vectơ và tọa độ trong không gian", "Số đặc trưng đo độ phân tán của mẫu số liệu ghép nhóm", "Nguyên hàm và tích phân", "Mặt phẳng, đường thẳng, mặt cầu trong không gian", "Xác suất có điều kiện"],
   },
 ];
@@ -139,44 +134,6 @@ const WEEK_DAYS = [
   { key: "sunday", label: "Chủ Nhật" },
 ];
 
-/* ---------------- KIỂU GIAO DIỆN DÙNG CHUNG (cùng hệ với trang Dashboard) ----------------
-   Bảng màu: mực navy #0B1B3A · nền trắng đặc · viền zinc mảnh · nhấn hổ phách #FFB547 (chỉ trên nền navy).
-   Thẻ phẳng, không đổ bóng. Chip, nút chuyển và ô chọn nhỏ bo tròn hết cỡ. Mảng navy đặc chỉ dùng cho hero.
-   Thẻ nền trắng đặc nên vẫn đọc tốt nếu sau này trang có hình nền. */
-const FONT = "font-['Be_Vietnam_Pro',sans-serif]";
-const CARD = "rounded-2xl border border-zinc-200 bg-white";
-const CARD_HOVER = "transition-colors hover:border-zinc-400/60";
-const CHIP = "inline-flex h-9 items-center gap-2 rounded-full border border-zinc-200 bg-white px-3.5 text-sm font-medium text-zinc-700";
-const CHIP_BTN = `${CHIP} transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/30`;
-const EYEBROW = "inline-flex h-8 items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-600";
-const DARK_CHIP = "inline-flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 text-xs font-medium text-white/80";
-const NAV_LINK = "inline-flex h-9 items-center rounded-full px-3.5 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/30";
-// Thanh chuyển hai trạng thái (Đăng nhập / Đăng ký), cùng kiểu với bộ lọc thời gian ở Dashboard
-const SEG = "flex w-full gap-0.5 rounded-full bg-zinc-100 p-1";
-const segBtn = (active: boolean) =>
-  cn(
-    "h-9 flex-1 rounded-full px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/30",
-    active ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-900"
-  );
-// Nút chọn một trong nhiều (khối lớp)
-const pillBtn = (active: boolean) =>
-  cn(
-    "h-9 rounded-full border px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/30",
-    active ? "border-[#0B1B3A] bg-[#0B1B3A] text-white" : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
-  );
-const SECTION = "mx-auto max-w-7xl scroll-mt-28 px-4 pt-20 sm:px-6 sm:pt-24 lg:px-8";
-const BLOCK = "space-y-4 rounded-2xl border border-zinc-200 p-4 sm:p-5";
-const FIELD = "h-11 rounded-xl border-zinc-200 bg-white text-sm shadow-none focus-visible:border-[#0B1B3A] focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/10";
-const SELECT = "h-11 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm focus:border-[#0B1B3A] focus:outline-none focus:ring-2 focus:ring-[#0B1B3A]/10";
-const LABEL = "text-sm font-medium text-zinc-700";
-const PRIMARY = "bg-[#0B1B3A] text-white shadow-none hover:bg-[#13285a]";
-const OUTLINE = "border-zinc-200 bg-white text-zinc-700 shadow-none hover:bg-zinc-50";
-const CLOSE = "absolute right-4 top-4 z-10 grid h-9 w-9 place-items-center rounded-full text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-800";
-const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1B3A] focus-visible:ring-offset-2";
-const MODAL = "relative w-full overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-xl animate-scale-up";
-const H2 = "text-2xl font-semibold tracking-tight text-zinc-900 sm:text-3xl";
-const ICON_TILE = "grid shrink-0 place-items-center rounded-xl bg-zinc-100 text-zinc-700";
-
 // Các mục trên thanh điều hướng (cuộn tới phần tương ứng)
 const NAV = [
   { id: "features", label: "Hệ thống học tập" },
@@ -184,63 +141,424 @@ const NAV = [
   { id: "workflow", label: "Lộ trình" },
   { id: "teacher", label: "Giáo viên" },
   { id: "feedbacks", label: "Cảm nhận" },
-];
-// Biểu tượng cho các thẻ số liệu ở đầu trang (theo thứ tự SITE.stats)
-const STAT_ICONS = [Users, CheckCircle2, GraduationCap, Receipt];
+].filter((n) => n.id !== "feedbacks" || FEEDBACKS.length > 0);
+
 // Khối lớp trong form học thử. Giá trị lưu giữ nguyên như bản chọn trong danh sách cũ.
 const GRADE_OPTIONS = [
   ...[6, 7, 8, 9, 10, 11, 12].map((n) => ({ value: `Lớp ${n}`, label: `Lớp ${n}` })),
   { value: "Luyện thi Đại học", label: "Ôn thi Đại học / Khác" },
 ];
 
-// Chọn chữ navy hay trắng để luôn đọc rõ trên màu nền bất kỳ
+/* ---------------------------- MÀU VÀ KIỂU DÙNG CHUNG ----------------------------
+   Ý tưởng: trang vở Toán. Giấy ô ly, mực màu mận, bút đỏ chấm bài, bút dạ vàng.
+   Mọi sắc độ đều pha từ BRAND nên đổi màu một chỗ là đủ. */
+
+// Chọn chữ sáng hay tối để luôn đọc rõ trên màu nền bất kỳ
 const inkOn = (c: string) => {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(c).trim());
   if (!m) return "#ffffff";
   const n = parseInt(m[1], 16);
   const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-  return lum > 170 ? "#0B1B3A" : "#ffffff";
+  return lum > 170 ? "#1C0E17" : "#ffffff";
 };
-// Ô màu đặc, có quầng sáng cùng màu để nổi bật
-const solid = (c: string): CSSProperties => ({
-  background: c,
-  color: inkOn(c),
-  boxShadow: `0 8px 18px -8px ${c}`,
-});
+
+const THEME = {
+  "--brand": BRAND,
+  "--on-brand": inkOn(BRAND),
+  "--brand-hover": `color-mix(in srgb, ${BRAND} 82%, #000)`,
+  "--ink": `color-mix(in srgb, ${BRAND} 26%, #12070e)`,
+  "--muted": `color-mix(in srgb, ${BRAND} 20%, #625c66)`,
+  "--paper": `color-mix(in srgb, ${BRAND} 3%, #fff)`,
+  "--tint": `color-mix(in srgb, ${BRAND} 8%, #fff)`,
+  "--line": `color-mix(in srgb, ${BRAND} 15%, #fff)`,
+  "--glass": `color-mix(in srgb, ${BRAND} 3%, rgb(255 255 255 / .88))`,
+  "--grid": `color-mix(in srgb, ${BRAND} 6%, transparent)`,
+  "--grid-strong": `color-mix(in srgb, ${BRAND} 13%, transparent)`,
+  "--ring": `color-mix(in srgb, ${BRAND} 32%, transparent)`,
+  "--sun": "#FFD449",
+  "--pen": "#E5383B",
+} as CSSProperties;
+
+const DISPLAY = "font-['Bricolage_Grotesque','Be_Vietnam_Pro',sans-serif]";
+const MATH = "font-['Cambria_Math','STIX_Two_Math','Times_New_Roman',serif] italic";
+const SVG_MATH = "'Cambria Math', 'STIX Two Math', 'Times New Roman', serif";
+const WRAP = "mx-auto w-full max-w-[75rem] px-5 sm:px-8";
+const SECTION = "scroll-mt-[6.5rem] py-16 sm:py-24 md:scroll-mt-16"; // chừa đúng chiều cao thanh đầu trang khi cuộn tới
+const H2 = `${DISPLAY} text-balance text-[clamp(2rem,4.4vw,3.25rem)] font-bold leading-[1.14] tracking-[-0.02em]`;
+const LEAD = "mt-4 max-w-xl text-base leading-relaxed text-[var(--muted)] sm:text-lg";
+const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] focus-visible:ring-offset-2";
+const PRIMARY = "rounded-full bg-[var(--brand)] font-semibold text-[var(--on-brand)] shadow-none hover:bg-[var(--brand-hover)] focus-visible:ring-[var(--brand)]";
+const OUTLINE = "rounded-full border-[var(--line)] bg-white font-semibold text-[var(--ink)] shadow-none hover:bg-[var(--tint)] hover:text-[var(--ink)] focus-visible:ring-[var(--brand)]";
+const NAV_LINK = `inline-flex h-9 items-center rounded-full px-3 text-sm font-medium text-[var(--muted)] transition-colors hover:bg-[var(--tint)] hover:text-[var(--ink)] ${FOCUS}`;
+const MENU_LINK = `flex h-12 items-center rounded-xl px-4 text-left text-base font-medium hover:bg-[var(--tint)] ${FOCUS}`;
+const FOOT_LINK = "inline-flex items-center gap-2.5 rounded text-left text-white/70 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sun)]";
+const FIELD = "h-11 rounded-xl border-[var(--line)] bg-white text-base shadow-none focus-visible:border-[var(--brand)] focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-0 sm:text-sm";
+const SELECT = "h-11 w-full rounded-xl border border-[var(--line)] bg-white px-3 text-base focus:border-[var(--brand)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)] sm:text-sm";
+const LABEL = "text-sm font-medium";
+const BACKDROP = "apex-fade fixed inset-0 z-50 flex items-end justify-center bg-[rgb(28_8_20/0.55)] backdrop-blur-sm sm:items-center sm:p-6";
+const SHEET = "apex-rise relative flex max-h-[calc(100dvh-2.5rem)] w-full flex-col overflow-hidden rounded-t-[1.75rem] bg-white shadow-2xl sm:max-h-[calc(100dvh-3rem)] sm:rounded-[1.75rem]";
+const CLOSE = `absolute right-3 top-3 z-20 grid h-10 w-10 place-items-center rounded-full text-[var(--muted)] transition-colors hover:bg-[var(--tint)] hover:text-[var(--ink)] ${FOCUS}`;
+
+/* ------------------------------------ LOGO ------------------------------------ */
+// "Apex" là đỉnh: một parabol với điểm đỉnh được đánh dấu
+const LogoMark = ({ className, invert }: { className?: string; invert?: boolean }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden>
+    <rect width="36" height="36" rx="11" fill={invert ? "var(--on-brand)" : "var(--brand)"} />
+    <path d="M7 29Q18-9 29 29" fill="none" stroke={invert ? "var(--brand)" : "var(--on-brand)"} strokeWidth="2.6" strokeLinecap="round" />
+    <circle cx="18" cy="10" r="3.8" fill="var(--sun)" />
+  </svg>
+);
+
+/* ------------- ĐIỂM NHẤN ĐẦU TRANG: khảo sát hàm số y = x³ − 3x ------------- */
+const LAB = { W: 440, H: 260, CX: 220, CY: 130, SX: 84, SY: 27 };
+const f = (x: number) => x * x * x - 3 * x;
+const df = (x: number) => 3 * x * x - 3;
+const toX = (x: number) => LAB.CX + x * LAB.SX;
+const toY = (y: number) => LAB.CY - y * LAB.SY;
+const CURVE = Array.from({ length: 89 }, (_, i) => {
+  const x = -2.2 + (4.4 * i) / 88;
+  return `${i ? "L" : "M"}${toX(x).toFixed(1)},${toY(f(x)).toFixed(1)}`;
+}).join(" ");
+// Số viết kiểu Việt Nam: dấu phẩy thập phân, dấu trừ đúng chuẩn
+const num = (v: number) => {
+  const r = Math.round(v * 100) / 100;
+  if (r === 0) return "0";
+  return `${r < 0 ? "−" : ""}${Math.abs(r).toFixed(2).replace(".", ",")}`;
+};
+
+// Bảng biến thiên: cột tương ứng −∞, −1, 1, +∞
+const COL = { L: 78, A: 180, B: 310, R: 412 };
+
+const VariationTable = ({ x, flat }: { x: number; flat: boolean }) => {
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+  const at = x <= -1 ? lerp(COL.L + 20, COL.A, x + 2) : x <= 1 ? lerp(COL.A, COL.B, (x + 1) / 2) : lerp(COL.B, COL.R - 20, x - 1);
+  const zone = flat ? -1 : x < -1 ? 0 : x < 1 ? 1 : 2; // khoảng đang đứng
+  const root = flat ? (x < 0 ? COL.A : COL.B) : 0; // đang đứng ở nghiệm nào của y′
+  const signs = [
+    { s: "+", cx: (COL.L + COL.A) / 2 },
+    { s: "−", cx: (COL.A + COL.B) / 2 },
+    { s: "+", cx: (COL.B + COL.R) / 2 },
+  ];
+  // Mũi tên lên, xuống, lên (vẽ cả đầu mũi tên bằng đường nét để trình duyệt nào cũng giống nhau)
+  const arrows = [
+    [COL.L + 18, 110, COL.A - 18, 80],
+    [COL.A + 18, 80, COL.B - 22, 110],
+    [COL.B + 22, 110, COL.R - 22, 80],
+  ].map(([x1, y1, x2, y2]) => {
+    const a = Math.atan2(y2 - y1, x2 - x1);
+    const tip = (turn: number) => `${x2 - 8 * Math.cos(a + turn)},${y2 - 8 * Math.sin(a + turn)}`;
+    return `M${x1},${y1} L${x2},${y2} M${tip(-0.5)} L${x2},${y2} L${tip(0.5)}`;
+  });
+  // Viền trắng quanh chữ để đường đánh dấu không gạch ngang qua số
+  const halo = { paintOrder: "stroke" as const, stroke: "#fff", strokeWidth: 6 };
+
+  return (
+    <svg viewBox="0 0 440 132" role="img" aria-label="Bảng biến thiên của hàm số y = x³ − 3x: tăng, giảm rồi tăng, cực đại bằng 2 tại x = −1, cực tiểu bằng −2 tại x = 1" className="block h-auto w-full">
+      <path d="M0,30 H440 M0,60 H440 M44,0 V132" stroke="var(--line)" strokeWidth="1.2" fill="none" />
+      <line x1={at} x2={at} y1="33" y2="130" stroke="var(--pen)" strokeWidth="1.5" strokeDasharray="4 3" />
+      {arrows.map((d, i) => (
+        <path
+          key={d}
+          d={d}
+          fill="none"
+          stroke={zone === i ? "var(--brand)" : "var(--muted)"}
+          strokeOpacity={zone === i ? 1 : 0.6}
+          strokeWidth={zone === i ? 2.6 : 1.4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ))}
+      <g fontFamily={SVG_MATH} fontSize="15" fill="var(--ink)" textAnchor="middle">
+        <g fontStyle="italic">
+          <text x="22" y="20">x</text>
+          <text x="22" y="50">y′</text>
+          <text x="22" y="101">y</text>
+        </g>
+        <text x={COL.L} y="20">−∞</text>
+        <text x={COL.A} y="20">−1</text>
+        <text x={COL.B} y="20">1</text>
+        <text x={COL.R} y="20">+∞</text>
+        {signs.map((g, i) => (
+          <g key={g.cx}>
+            <circle cx={g.cx} cy="45" r="11" fill={zone === i ? "var(--brand)" : "#fff"} />
+            <text x={g.cx} y="50" fill={zone === i ? "var(--on-brand)" : "var(--ink)"}>{g.s}</text>
+          </g>
+        ))}
+        {[COL.A, COL.B].map((cx) => (
+          <g key={cx}>
+            <circle cx={cx} cy="45" r="11" fill={root === cx ? "var(--pen)" : "#fff"} />
+            <text x={cx} y="50" fill={root === cx ? "#fff" : "var(--ink)"}>0</text>
+          </g>
+        ))}
+        <text x={COL.L} y="120" {...halo}>−∞</text>
+        <text x={COL.A} y="80" {...halo}>2</text>
+        <text x={COL.B} y="120" {...halo}>−2</text>
+        <text x={COL.R} y="80" {...halo}>+∞</text>
+      </g>
+    </svg>
+  );
+};
+
+const FunctionLab = () => {
+  const [x, setX] = useState(-2);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const dragging = useRef(false);
+  const sweep = useRef({ timer: 0, frame: 0 });
+
+  const stopSweep = () => {
+    window.clearTimeout(sweep.current.timer);
+    cancelAnimationFrame(sweep.current.frame);
+  };
+
+  // Lúc mới mở trang: điểm M leo từ x = −2 lên đỉnh (x = −1) đúng một lần rồi dừng.
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setX(-1);
+      return;
+    }
+    let start = 0;
+    const tick = (t: number) => {
+      if (!start) start = t;
+      const p = Math.min(1, (t - start) / 1800);
+      setX(-2 + (1 - Math.pow(1 - p, 3)));
+      if (p < 1) sweep.current.frame = requestAnimationFrame(tick);
+    };
+    sweep.current.timer = window.setTimeout(() => {
+      sweep.current.frame = requestAnimationFrame(tick);
+    }, 700);
+    return stopSweep;
+  }, []);
+
+  const moveTo = (clientX: number) => {
+    const box = svgRef.current?.getBoundingClientRect();
+    if (!box?.width) return;
+    stopSweep();
+    const raw = (((clientX - box.left) / box.width) * LAB.W - LAB.CX) / LAB.SX;
+    let v = Math.min(2, Math.max(-2, raw));
+    if (Math.abs(Math.abs(v) - 1) < 0.07) v = Math.sign(v); // hút vào cực trị để thấy y′ = 0
+    setX(Math.round(v * 100) / 100);
+  };
+
+  const slope = df(x);
+  const flat = Math.abs(slope) < 0.05;
+  const px = toX(x);
+  const py = toY(f(x));
+  // Đoạn tiếp tuyến dài cố định trên màn hình
+  const len = Math.hypot(LAB.SX, slope * LAB.SY);
+  const ux = (LAB.SX / len) * 72;
+  const uy = ((-slope * LAB.SY) / len) * 72;
+  const note = flat
+    ? `Tiếp tuyến nằm ngang: hàm số đạt ${x < 0 ? "cực đại" : "cực tiểu"}.`
+    : slope > 0
+      ? "Đạo hàm dương: hàm số đang đồng biến, đồ thị đi lên."
+      : "Đạo hàm âm: hàm số đang nghịch biến, đồ thị đi xuống.";
+
+  return (
+    <div className="overflow-hidden rounded-[1.75rem] border border-[var(--line)] bg-white shadow-[0_32px_64px_-40px_var(--ring)]">
+      <div className="flex items-baseline justify-between gap-3 border-b border-[var(--line)] px-5 py-3">
+        <p className={`${MATH} text-xl`}>y = x³ − 3x</p>
+        <p className="text-xs text-[var(--muted)]">Kéo điểm đỏ trên đồ thị</p>
+      </div>
+
+      <div className="apex-paper relative">
+        <span aria-hidden className="absolute inset-y-0 left-6 w-px bg-[var(--pen)] opacity-50" />
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${LAB.W} ${LAB.H}`}
+          role="img"
+          aria-label="Đồ thị hàm số y = x³ − 3x và tiếp tuyến tại điểm đang chọn"
+          className="relative block h-auto w-full cursor-crosshair touch-pan-y select-none"
+          onPointerDown={(e) => {
+            dragging.current = true;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            moveTo(e.clientX);
+          }}
+          onPointerMove={(e) => {
+            // Chuột: rê là chạy theo. Cảm ứng: cần giữ và kéo.
+            if (dragging.current || e.pointerType === "mouse") moveTo(e.clientX);
+          }}
+          onPointerUp={() => (dragging.current = false)}
+          onPointerCancel={() => (dragging.current = false)}
+        >
+          {/* đường gióng từ hai điểm cực trị */}
+          <g fill="none" stroke="var(--muted)" strokeDasharray="4 4" opacity="0.6">
+            <path d={`M${toX(-1)},${toY(0)} V${toY(2)} H${toX(0)}`} />
+            <path d={`M${toX(1)},${toY(0)} V${toY(-2)} H${toX(0)}`} />
+          </g>
+          {/* hai trục tọa độ */}
+          <g fill="none" stroke="var(--ink)" strokeWidth="1.3">
+            <path d={`M14,${toY(0)} H${LAB.W - 14} m-6,-4 l6,4 l-6,4`} />
+            <path d={`M${toX(0)},${LAB.H - 6} V8 m-4,6 l4,-6 l4,6`} />
+          </g>
+          <g fontFamily={SVG_MATH} fontSize="13" fill="var(--muted)">
+            <text x={LAB.W - 22} y={toY(0) + 18} fontStyle="italic">x</text>
+            <text x={toX(0) + 10} y="16" fontStyle="italic">y</text>
+            <text x={toX(0) - 14} y={toY(0) + 16}>O</text>
+            <text x={toX(-1)} y={toY(0) + 16} textAnchor="middle">−1</text>
+            <text x={toX(1)} y={toY(0) - 7} textAnchor="middle">1</text>
+            <text x={toX(0) + 7} y={toY(2) + 4}>2</text>
+            <text x={toX(0) - 7} y={toY(-2) + 4} textAnchor="end">−2</text>
+          </g>
+          <path d={CURVE} fill="none" stroke="var(--brand)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+          <line x1={px - ux} y1={py - uy} x2={px + ux} y2={py + uy} stroke="var(--pen)" strokeWidth="2.2" strokeLinecap="round" />
+          <circle cx={px} cy={py} r="14" fill="var(--pen)" opacity="0.16" />
+          <circle cx={px} cy={py} r="6.5" fill="var(--pen)" stroke="#fff" strokeWidth="2" />
+        </svg>
+      </div>
+
+      <div className="border-t border-[var(--line)] pb-3 pt-2">
+        {/* Thanh trượt canh đúng theo trục x: con trượt nằm thẳng dưới điểm đỏ */}
+        <div style={{ paddingInline: `calc(${(toX(-2) / LAB.W) * 100}% - 8px)` }}>
+          <input
+            type="range"
+            min={-2}
+            max={2}
+            step={0.05}
+            value={x}
+            onChange={(e) => {
+              stopSweep();
+              setX(Number(e.target.value));
+            }}
+            aria-label="Di chuyển điểm trên đồ thị theo hoành độ x"
+            aria-valuetext={`x bằng ${num(x)}, đạo hàm bằng ${num(slope)}`}
+            className="block h-6 w-full cursor-pointer accent-[var(--brand)]"
+          />
+        </div>
+        <div className="px-5">
+          <p className="flex flex-wrap gap-x-6 text-sm font-semibold tabular-nums">
+            <span>x = {num(x)}</span>
+            <span>y′ = {num(slope)}</span>
+          </p>
+          <p className="mt-0.5 min-h-[2.5rem] text-sm text-[var(--muted)] sm:min-h-[1.25rem]">{note}</p>
+        </div>
+      </div>
+
+      <div className="border-t border-[var(--line)] px-1.5 py-1">
+        <VariationTable x={x} flat={flat} />
+      </div>
+    </div>
+  );
+};
+
+/* ------------------- HÌNH MINH HỌA CHO BỐN Ô "HỆ THỐNG HỌC TẬP" ------------------- */
+const FeatureVisual = ({ id }: { id: string }) => {
+  if (id === "live")
+    return (
+      <div aria-hidden className="relative h-48 overflow-hidden rounded-2xl bg-[var(--ink)] text-white sm:h-56">
+        <span className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-[var(--pen)] px-2.5 py-1 text-xs font-semibold">
+          <span className="h-1.5 w-1.5 rounded-full bg-white motion-safe:animate-pulse" /> Trực tiếp
+        </span>
+        <p className={`${MATH} absolute inset-0 grid place-items-center text-3xl text-white/90 sm:text-4xl`}>∫ 2x dx = x² + C</p>
+        <div className="absolute inset-x-4 bottom-3.5 flex items-center gap-3">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--sun)] text-[var(--ink)]">
+            <Play className="h-3.5 w-3.5 fill-current" />
+          </span>
+          <span className="h-1 flex-1 overflow-hidden rounded-full bg-white/20">
+            <span className="block h-full w-2/5 rounded-full bg-[var(--sun)]" />
+          </span>
+        </div>
+      </div>
+    );
+
+  // Phiếu trả lời trắc nghiệm
+  if (id === "exam")
+    return (
+      <div aria-hidden className="flex h-48 flex-col justify-center gap-3 rounded-2xl bg-[var(--paper)] px-4 sm:h-56 sm:px-6">
+        {[1, 0, 3, 2].map((picked, row) => (
+          <div key={row} className="flex items-center justify-between gap-2">
+            <span className="text-sm font-medium text-[var(--muted)]">Câu {row + 1}</span>
+            <span className="flex gap-2">
+              {["A", "B", "C", "D"].map((l, i) => (
+                <span
+                  key={l}
+                  className={cn(
+                    "grid h-8 w-8 place-items-center rounded-full border text-xs font-semibold",
+                    i === picked ? "border-[var(--brand)] bg-[var(--brand)] text-[var(--on-brand)]" : "border-[var(--line)] bg-white text-[var(--muted)]"
+                  )}
+                >
+                  {l}
+                </span>
+              ))}
+            </span>
+          </div>
+        ))}
+      </div>
+    );
+
+  // Dải tuần, tô ngày hôm nay
+  if (id === "schedule") {
+    const today = (new Date().getDay() + 6) % 7;
+    return (
+      <div aria-hidden className="flex h-40 items-stretch gap-1.5 sm:h-44">
+        {["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((d, i) => (
+          <div
+            key={d}
+            className={cn(
+              "flex flex-1 flex-col items-center justify-between rounded-xl py-3 text-xs font-semibold",
+              i === today ? "bg-[var(--brand)] text-[var(--on-brand)]" : "bg-[var(--paper)] text-[var(--muted)]"
+            )}
+          >
+            {d}
+            <span className={cn("h-2 w-2 rounded-full", i === today ? "bg-[var(--sun)]" : "bg-[var(--line)]")} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  // Tờ hóa đơn (chỉ là hình minh họa, không có số liệu)
+  if (id === "fee")
+    return (
+      <div aria-hidden className="flex h-40 items-center justify-center sm:h-44">
+        <div className="w-full max-w-sm -rotate-2 rounded-2xl bg-white p-5 shadow-[0_20px_40px_-28px_var(--ring)]">
+          <div className="flex items-center justify-between">
+            <Receipt className="h-5 w-5 text-[var(--brand)]" />
+            <span className="grid h-7 w-7 place-items-center rounded-full bg-[#0F9D8A] text-white">
+              <Check className="h-4 w-4" strokeWidth={3} />
+            </span>
+          </div>
+          <div className="mt-3 space-y-2.5">
+            {["w-3/5", "w-2/5"].map((w) => (
+              <div key={w} className="flex items-center justify-between gap-6">
+                <span className={cn("h-2 rounded-full bg-[var(--line)]", w)} />
+                <span className="h-2 w-14 rounded-full bg-[var(--line)]" />
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 flex justify-between border-t border-dashed border-[var(--line)] pt-3">
+            <span className="h-2.5 w-20 rounded-full bg-[var(--ink)]" />
+            <span className="h-2.5 w-16 rounded-full bg-[var(--brand)]" />
+          </div>
+        </div>
+      </div>
+    );
+
+  return null;
+};
+
+const FEATURE_TILE: Record<string, string> = {
+  live: "bg-[var(--brand)] text-[var(--on-brand)] lg:col-span-7",
+  exam: "border border-[var(--line)] bg-white lg:col-span-5",
+  schedule: "border border-[var(--line)] bg-white lg:col-span-5",
+  fee: "bg-[var(--tint)] lg:col-span-7",
+};
+
+// Ba bậc thang cao dần: càng học càng lên
+const STEP_STYLES = [
+  "border border-[var(--line)] bg-white md:min-h-[16rem]",
+  "bg-[var(--tint)] md:min-h-[19.5rem]",
+  "bg-[var(--brand)] text-[var(--on-brand)] md:min-h-[23rem]",
+];
 
 // Đầu mỗi bước trong form: số thứ tự + tiêu đề
-const StepHead = ({ n, title, icon: Icon }: { n: number; title: string; icon?: any }) => (
-  <div className="flex items-center gap-2.5">
-    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#0B1B3A] text-xs font-semibold text-white">{n}</span>
-    <h4 className="flex items-center gap-1.5 text-sm font-semibold text-zinc-900">
-      {Icon && <Icon className="h-4 w-4 text-zinc-400" />} {title}
-    </h4>
-  </div>
+const StepHead = ({ n, title }: { n: number; title: string }) => (
+  <h4 className="flex items-center gap-3 text-base font-semibold">
+    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[var(--tint)] text-sm font-bold text-[var(--brand)]">{n}</span>
+    {title}
+  </h4>
 );
 
-// Đầu mỗi phần của trang: nhãn nhỏ có icon, tiêu đề, mô tả
-const SectionHead = ({ icon: Icon, eyebrow, title, body }: { icon: any; eyebrow: string; title: string; body?: string }) => (
-  <div className="max-w-2xl">
-    <span className={EYEBROW}>
-      <Icon className="h-3.5 w-3.5 text-zinc-400" aria-hidden /> {eyebrow}
-    </span>
-    <h2 className={`${H2} mt-4`}>{title}</h2>
-    {body && <p className="mt-3 text-base leading-relaxed text-zinc-500">{body}</p>}
-  </div>
-);
-
-/* ---------------- Đồ thị y = sin x trong hero (tính một lần) ---------------- */
-const GX = 34; // lề trái của vùng vẽ
-const GW = 292; // chiều rộng ứng với 0 → 2π
-const GY = 120; // vị trí trục hoành
-const GA = 78; // biên độ
-const POINTS = Array.from({ length: 65 }, (_, i) => {
-  const x = (i / 64) * 2 * Math.PI;
-  return [GX + (x / (2 * Math.PI)) * GW, GY - Math.sin(x) * GA] as const;
-});
-const toPath = (pts: readonly (readonly [number, number])[]) => pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
-const CURVE = toPath(POINTS);
-const AREA = `M${GX},${GY} ${toPath(POINTS.slice(0, 33)).replace(/^M/, "L")} L${GX + GW / 2},${GY} Z`;
+const Required = () => <span className="text-[var(--pen)]">*</span>;
 
 const scrollToId = (id: string) => {
   // Dự án dùng HashRouter nên không dùng link neo "#...". Cuộn bằng code.
@@ -273,7 +591,6 @@ const FacebookIcon = ({ className }: { className?: string }) => (
     <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
   </svg>
 );
-const FOOT_LINK = "rounded transition-colors hover:text-[#0B1B3A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1B3A] focus-visible:ring-offset-2";
 
 const todayStr = () => {
   const d = new Date();
@@ -282,6 +599,25 @@ const todayStr = () => {
 
 export default function ClassLandingPage() {
   const navigate = useNavigate();
+
+  // Giao diện: menu trên màn hình nhỏ và khối lớp đang xem ở phần Chương trình
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [gradeIndex, setGradeIndex] = useState(0);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  // Trên điện thoại: chỉ hiện nút cố định ở đáy khi không còn nút đăng ký nào khác trên màn hình
+  const heroButtonsRef = useRef<HTMLDivElement>(null);
+  const finalCtaRef = useRef<HTMLElement>(null);
+  const [showDock, setShowDock] = useState(false);
+  useEffect(() => {
+    const onScreen = new Set<Element>();
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => (entry.isIntersecting ? onScreen.add(entry.target) : onScreen.delete(entry.target)));
+      setShowDock(onScreen.size === 0);
+    });
+    [heroButtonsRef.current, finalCtaRef.current].forEach((el) => el && observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
 
   // State quản lý đăng nhập / đăng ký
   const [email, setEmail] = useState("");
@@ -359,6 +695,16 @@ export default function ClassLandingPage() {
       document.body.style.overflow = prev;
     };
   }, [showConsultModal, showAuthModal]);
+
+  // Esc cũng đóng menu
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
 
   // 🌟 XỬ LÝ ĐĂNG NHẬP / ĐĂNG KÝ HOÀN CHỈNH
   const handleAuthSubmit = async (e: React.FormEvent) => {
@@ -536,48 +882,73 @@ export default function ClassLandingPage() {
     }
   };
 
-  const openConsult = () => setShowConsultModal(true);
+  const openConsult = () => {
+    setMenuOpen(false);
+    setShowConsultModal(true);
+  };
+  // Mở form từ phần Chương trình: chọn sẵn khối lớp đang xem
+  const openConsultForGrade = (grade: string) => {
+    setStudentForm((prev) => ({ ...prev, grade: `Lớp ${grade}` }));
+    openConsult();
+  };
+  const openLogin = () => {
+    setMenuOpen(false);
+    setAuthMode("login");
+    setShowAuthModal(true);
+  };
+  const goTo = (id: string) => {
+    setMenuOpen(false);
+    scrollToId(id);
+  };
+
+  const onTabKey = (e: React.KeyboardEvent) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = (gradeIndex + step + GRADES.length) % GRADES.length;
+    setGradeIndex(next);
+    tabRefs.current[next]?.focus();
+  };
+  const grade = GRADES[gradeIndex];
 
   return (
-    <div className={cn("relative isolate min-h-screen w-full bg-zinc-50 text-zinc-900 antialiased selection:bg-[#0B1B3A] selection:text-white", FONT)}>
+    <div
+      style={THEME}
+      className="relative isolate min-h-screen w-full bg-[var(--paper)] font-['Be_Vietnam_Pro',sans-serif] text-[var(--ink)] antialiased selection:bg-[var(--brand)] selection:text-[var(--on-brand)]"
+    >
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap');
-        @keyframes apex-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-        @keyframes apex-fill { from { opacity: 0; } to { opacity: 1; } }
-        .apex-curve { stroke-dasharray: 1; animation: apex-draw 1.6s cubic-bezier(.4,0,.2,1) .3s both; }
-        .apex-area { animation: apex-fill .8s ease-out 1.3s both; }
-        /* Giấy kẻ ô mờ ở đầu trang, gợi hệ trục tọa độ, tan dần xuống dưới */
-        .apex-grid {
+        @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&display=swap');
+        /* Giấy vở ô ly: ô nhỏ 10px, cứ 5 ô có một dòng đậm */
+        .apex-paper {
           background-image:
-            linear-gradient(to right, rgb(24 24 27 / .055) 1px, transparent 1px),
-            linear-gradient(to bottom, rgb(24 24 27 / .055) 1px, transparent 1px);
-          background-size: 40px 40px;
-          -webkit-mask-image: radial-gradient(ellipse 75% 100% at 50% 0%, #000 35%, transparent 78%);
-          mask-image: radial-gradient(ellipse 75% 100% at 50% 0%, #000 35%, transparent 78%);
+            linear-gradient(var(--grid-strong) 1px, transparent 1px),
+            linear-gradient(90deg, var(--grid-strong) 1px, transparent 1px),
+            linear-gradient(var(--grid) 1px, transparent 1px),
+            linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+          background-size: 50px 50px, 50px 50px, 10px 10px, 10px 10px;
         }
-        /* Khoảng đệm phía trên thanh header: trên điện thoại giữ tối thiểu 2.5rem để không bị tai thỏ / Dynamic Island che */
-        .apex-safe-top { padding-top: max(0.75rem, env(safe-area-inset-top)); }
+        /* Trên điện thoại giữ tối thiểu 2.5rem phía trên để không bị tai thỏ / Dynamic Island che */
+        .apex-safe-top { padding-top: env(safe-area-inset-top); }
         @media (max-width: 767px) { .apex-safe-top { padding-top: max(2.5rem, env(safe-area-inset-top)); } }
-        @media (prefers-reduced-motion: reduce) { .apex-curve, .apex-area { animation: none; } }
+        @keyframes apex-fade { from { opacity: 0; } }
+        @keyframes apex-rise { from { opacity: 0; transform: translateY(28px); } }
+        .apex-fade { animation: apex-fade .22s ease-out both; }
+        .apex-rise { animation: apex-rise .32s cubic-bezier(.2,.8,.2,1) both; }
+        @media (prefers-reduced-motion: reduce) { .apex-fade, .apex-rise { animation: none; } }
       `}</style>
 
-      <div aria-hidden className="apex-grid pointer-events-none absolute inset-x-0 top-0 -z-10 h-[36rem]" />
-
-      {/* 1. HEADER: thanh nổi bo tròn, nền trắng mờ */}
-      <header className="apex-safe-top sticky top-0 z-40 w-full px-3 pb-2 sm:px-4">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 rounded-full border border-zinc-200 bg-white/90 px-2 backdrop-blur-md sm:pl-3">
-          <button
-            type="button"
-            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-            className={cn("flex items-center gap-2.5 rounded-full py-1 pr-2", FOCUS)}
-          >
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-[#0B1B3A] text-base font-semibold text-[#FFB547]">A</span>
-            <span className="hidden text-base font-semibold tracking-tight text-zinc-900 min-[420px]:inline">{SITE.brand}</span>
+      {/* 1. THANH ĐẦU TRANG */}
+      <header className="apex-safe-top sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--glass)] backdrop-blur-md">
+        <div className={cn(WRAP, "flex h-16 items-center justify-between gap-4")}>
+          <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} className={cn("flex items-center gap-2.5 rounded-xl", FOCUS)}>
+            <LogoMark className="h-9 w-9" />
+            <span className={`${DISPLAY} hidden whitespace-nowrap text-lg font-bold tracking-tight min-[360px]:inline`}>{SITE.brand}</span>
           </button>
 
-          <nav className="hidden items-center gap-0.5 lg:flex">
+          <nav aria-label="Điều hướng" className="hidden items-center gap-0.5 min-[1120px]:flex">
             {NAV.map((n) => (
-              <button key={n.id} type="button" onClick={() => scrollToId(n.id)} className={NAV_LINK}>
+              <button key={n.id} type="button" onClick={() => goTo(n.id)} className={NAV_LINK}>
                 {n.label}
               </button>
             ))}
@@ -585,252 +956,227 @@ export default function ClassLandingPage() {
           </nav>
 
           <div className="flex items-center gap-1.5">
-            <Button
-              variant="outline"
-              onClick={() => { setAuthMode("login"); setShowAuthModal(true); }}
-              className={cn("h-10 rounded-full px-4 text-sm font-semibold", OUTLINE)}
-            >
+            <Button variant="ghost" onClick={openLogin} className="h-10 rounded-full px-3 font-semibold text-[var(--ink)] hover:bg-[var(--tint)] hover:text-[var(--ink)] sm:px-4">
               Đăng nhập
             </Button>
-            <Button onClick={openConsult} className={cn("h-10 rounded-full px-4 text-sm font-semibold", PRIMARY)}>
-              Đăng ký
+            <Button onClick={openConsult} className={cn(PRIMARY, "hidden h-10 px-5 md:inline-flex")}>
+              Đăng ký học thử
             </Button>
+            <button
+              type="button"
+              aria-label={menuOpen ? "Đóng menu" : "Mở menu"}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+              className={cn("grid h-10 w-10 place-items-center rounded-full border border-[var(--line)] bg-white min-[1120px]:hidden", FOCUS)}
+            >
+              {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
           </div>
         </div>
+
+        {menuOpen && (
+          <nav aria-label="Menu" className={cn(WRAP, "apex-fade grid gap-1 pb-4 min-[1120px]:hidden")}>
+            {NAV.map((n) => (
+              <button key={n.id} type="button" onClick={() => goTo(n.id)} className={MENU_LINK}>
+                {n.label}
+              </button>
+            ))}
+            <Link to="/lop-hoc" className={MENU_LINK}>Lịch và học phí</Link>
+          </nav>
+        )}
       </header>
 
       <main>
-        {/* 2. HERO: khối navy duy nhất của trang + thẻ đồ thị + ba thẻ số liệu */}
-        <section className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 lg:px-8">
-          <div className="grid gap-4 lg:grid-cols-12">
-            <div className="relative flex flex-col justify-center overflow-hidden rounded-3xl bg-[#0B1B3A] px-6 py-12 sm:px-10 sm:py-14 lg:col-span-7 lg:px-12 lg:py-16">
-              <span
-                aria-hidden
-                className="pointer-events-none absolute -bottom-24 -right-4 hidden select-none font-serif text-[22rem] italic leading-none text-white/[0.04] sm:block"
-              >
-                ∫
-              </span>
-              <div className="relative space-y-6">
-                <span className={DARK_CHIP}>Lớp Toán THPT, học trực tuyến</span>
-                <h1 className="max-w-2xl text-4xl font-semibold leading-[1.1] tracking-tight text-white sm:text-5xl">
-                  Học Toán tư duy, làm chủ điểm 9, 10
-                </h1>
-                <p className="max-w-xl text-base leading-relaxed text-white/70 sm:text-lg">
-                  Không học vẹt, không học mẹo. Lớp học trực tuyến giúp học sinh rèn tư duy sâu và nắm bản chất cấu trúc đề thi, để bứt phá thứ hạng trên lớp.
-                </p>
-                <div className="flex flex-col gap-3 pt-1 sm:flex-row">
-                  <Button
-                    onClick={openConsult}
-                    className="h-12 w-full rounded-full bg-[#FFB547] px-7 text-base font-semibold text-[#0B1B3A] shadow-none hover:bg-[#ffc266] sm:w-auto"
-                  >
-                    Đăng ký học thử
-                  </Button>
-                  <Button
-                    asChild
-                    variant="outline"
-                    className="h-12 w-full rounded-full border-white/25 bg-transparent px-6 text-base font-semibold text-white shadow-none hover:bg-white/10 hover:text-white sm:w-auto"
-                  >
-                    <Link to="/lop-hoc">Xem lịch và học phí</Link>
-                  </Button>
-                </div>
-                <ul className="flex flex-wrap gap-2 pt-2">
-                  {[`Lớp ${GRADES.map((g) => g.grade).join(", ")}`, "Học trực tuyến", "Có video xem lại"].map((c) => (
-                    <li key={c} className={DARK_CHIP}>
-                      <Check className="h-3.5 w-3.5 text-[#FFB547]" aria-hidden /> {c}
-                    </li>
-                  ))}
-                </ul>
+        {/* 2. HERO: lời giới thiệu bên trái, đồ thị kéo được bên phải */}
+        <section className={cn(WRAP, "grid items-center gap-12 pb-12 pt-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,29rem)] lg:gap-16 lg:pb-16 lg:pt-12")}>
+          <div>
+            <h1 className={`${DISPLAY} text-balance text-[clamp(2.5rem,5.8vw,4.5rem)] font-extrabold leading-[1.1] tracking-[-0.03em]`}>
+              Học Toán tư&nbsp;duy, làm chủ điểm&nbsp;9,&nbsp;10
+            </h1>
+            <p className="mt-6 max-w-xl text-base leading-relaxed text-[var(--muted)] sm:text-lg">
+              Không học vẹt, không học mẹo. Lớp học trực tuyến giúp học sinh rèn tư duy sâu và nắm bản chất cấu trúc đề thi, để bứt phá thứ hạng trên lớp.
+            </p>
+            <div ref={heroButtonsRef} className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <Button onClick={openConsult} className={cn(PRIMARY, "h-12 px-8 text-base")}>
+                Đăng ký học thử
+              </Button>
+              <Button asChild variant="outline" className={cn(OUTLINE, "h-12 px-6 text-base")}>
+                <Link to="/lop-hoc">Xem lịch và học phí</Link>
+              </Button>
+            </div>
+            <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
+              {[`Lớp ${GRADES.map((g) => g.grade).join(", ")}`, "Học trực tuyến", "Có video xem lại"].map((c) => (
+                <li key={c} className="inline-flex items-center gap-1.5">
+                  <Check className="h-4 w-4 text-[var(--pen)]" strokeWidth={3} aria-hidden /> {c}
+                </li>
+              ))}
+            </ul>
+            {SITE.stats.length > 0 && (
+              <dl className="mt-10 flex flex-wrap gap-x-12 gap-y-5 border-t border-[var(--line)] pt-6">
+                {SITE.stats.map((s) => (
+                  <div key={s.label} className="flex flex-col-reverse">
+                    <dt className="text-sm text-[var(--muted)]">{s.label}</dt>
+                    <dd className={`${DISPLAY} text-4xl font-bold tabular-nums tracking-tight text-[var(--brand)]`}>{s.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+
+          <FunctionLab />
+        </section>
+
+        {/* 3. HỆ THỐNG HỌC TẬP: lưới ô lớn nhỏ */}
+        <section id="features" className={SECTION}>
+          <div className={WRAP}>
+            <h2 className={`${H2} max-w-3xl`}>Mọi thứ cho việc học nằm trong một tài khoản</h2>
+            <p className={LEAD}>Học sinh vào lớp, làm bài, xem lịch và theo dõi học phí ngay trên cùng một nền tảng.</p>
+            <ul className="mt-10 grid gap-4 lg:grid-cols-12">
+              {FEATURES.map((item) => (
+                <li key={item.id} className={cn("flex flex-col justify-between gap-6 rounded-[1.75rem] p-5 sm:p-7", FEATURE_TILE[item.id])}>
+                  <FeatureVisual id={item.id} />
+                  <div>
+                    <h3 className={`${DISPLAY} text-2xl font-bold leading-snug tracking-tight`}>{item.title}</h3>
+                    <p className="mt-2 max-w-md text-sm leading-relaxed opacity-80">{item.body}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        {/* 4. CHƯƠNG TRÌNH BA KHỐI: bấm số khối để xem */}
+        <section id="classes" className={SECTION}>
+          <div className={WRAP}>
+            <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+              <div>
+                <h2 className={H2}>Chương trình Toán ba khối THPT</h2>
+                <p className={LEAD}>Nội dung bám sát chương trình Toán lớp 10, 11 và 12. Lịch học và học phí các lớp đang mở có ở trang Lịch và học phí.</p>
               </div>
+              <Button asChild variant="outline" className={cn(OUTLINE, "h-11 shrink-0 self-start px-5 md:self-auto")}>
+                <Link to="/lop-hoc">Xem lịch và học phí</Link>
+              </Button>
             </div>
 
-            {/* Đồ thị y = sin x: diện tích dưới đường cong từ 0 đến π */}
-            <figure className={cn(CARD, "flex flex-col justify-center p-5 sm:p-7 lg:col-span-5")}>
-              <svg viewBox="0 0 360 240" role="img" aria-label="Đồ thị hàm số y bằng sin x, phần diện tích từ 0 đến π được tô màu" className="mx-auto block h-auto w-full max-w-[440px]">
-                {Array.from({ length: 9 }, (_, k) => (
-                  <line key={`v${k}`} x1={GX + (k * GW) / 8} x2={GX + (k * GW) / 8} y1={GY - GA - 14} y2={GY + GA + 14} stroke="#E4E4E7" strokeWidth="1" />
-                ))}
-                {[-GA, -GA / 2, GA / 2, GA].map((dy) => (
-                  <line key={dy} x1={GX} x2={GX + GW} y1={GY + dy} y2={GY + dy} stroke="#E4E4E7" strokeWidth="1" />
-                ))}
-                <path className="apex-area" d={AREA} fill="#FFB547" fillOpacity="0.4" />
-                <line x1={GX - 14} x2={GX + GW + 16} y1={GY} y2={GY} stroke="#0B1B3A" strokeWidth="1.5" />
-                <line x1={GX} x2={GX} y1={GY - GA - 18} y2={GY + GA + 18} stroke="#0B1B3A" strokeWidth="1.5" />
-                <path className="apex-curve" d={CURVE} pathLength={1} fill="none" stroke="#0B1B3A" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-                <line x1={GX + GW / 2} x2={GX + GW / 2} y1={GY - 6} y2={GY + 6} stroke="#0B1B3A" strokeWidth="1.5" />
-                <g fontSize="12" fill="#71717A" fontStyle="italic" fontFamily="Georgia, 'Times New Roman', serif">
-                  <text x={GX - 12} y={GY + 16}>O</text>
-                  <text x={GX + GW / 2 - 4} y={GY + 22}>π</text>
-                  <text x={GX + GW - 8} y={GY + 22}>2π</text>
-                  <text x={GX - 18} y={GY - GA + 4}>1</text>
-                  <text x={GX - 24} y={GY + GA + 4}>−1</text>
-                  <text x={GX + GW - 40} y={GY - GA - 4} fill="#0B1B3A" fontWeight="bold">y = sin x</text>
-                </g>
-              </svg>
-              <figcaption className="mt-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-zinc-100 pt-4">
-                <span className="font-serif text-xl italic text-[#0B1B3A]">
-                  ∫<sub className="text-xs not-italic">0</sub>
-                  <sup className="text-xs not-italic">π</sup> sin x dx = 2
-                </span>
-                <span className="text-sm text-zinc-500">Diện tích dưới đường cong bằng 2</span>
-              </figcaption>
-            </figure>
-          </div>
+            <div role="tablist" aria-label="Chọn khối lớp" className="mt-10 grid grid-cols-3 gap-2 sm:gap-3">
+              {GRADES.map((g, i) => {
+                const active = i === gradeIndex;
+                return (
+                  <button
+                    key={g.grade}
+                    ref={(el) => {
+                      tabRefs.current[i] = el;
+                    }}
+                    type="button"
+                    role="tab"
+                    id={`grade-tab-${g.grade}`}
+                    aria-selected={active}
+                    aria-controls="grade-panel"
+                    tabIndex={active ? 0 : -1}
+                    onClick={() => setGradeIndex(i)}
+                    onKeyDown={onTabKey}
+                    className={cn("flex flex-col items-start rounded-[1.25rem] px-4 py-4 text-left transition-[filter] hover:brightness-95 sm:px-6 sm:py-5", FOCUS)}
+                    style={active ? { background: g.color, color: inkOn(g.color) } : { background: g.tint, color: g.ink }}
+                  >
+                    <span className="text-sm font-medium">Lớp</span>
+                    <span className={`${DISPLAY} text-5xl font-extrabold leading-none tabular-nums sm:text-7xl`}>{g.grade}</span>
+                    <span className="mt-2 hidden text-sm font-medium sm:block">{g.title}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-          {/* Thẻ số liệu: cùng kiểu thẻ số liệu của Dashboard */}
-          <div className="mt-4 grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(14rem, 1fr))" }}>
-            {SITE.stats.map((s, i) => {
-              const Icon = STAT_ICONS[i % STAT_ICONS.length];
-              return (
-                <dl key={s.label} className={cn(CARD, "flex flex-col justify-between gap-6 p-5 sm:p-6")}>
-                  <dt className="flex items-center justify-between gap-3 text-sm font-medium text-zinc-500">
-                    {s.label}
-                    <Icon className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden />
-                  </dt>
-                  <dd className="text-3xl font-semibold tabular-nums tracking-tight text-zinc-900">{s.value}</dd>
-                </dl>
-              );
-            })}
-            <Link to="/lop-hoc" className={cn("group block rounded-2xl", FOCUS)}>
-              <div className={cn(CARD, CARD_HOVER, "flex h-full flex-col justify-between gap-6 p-5 sm:p-6")}>
-                <div className="flex items-center justify-between gap-3 text-sm font-medium text-zinc-500">
-                  Lịch và học phí
-                  <CalendarDays className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden />
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-2xl font-semibold leading-9 tracking-tight text-zinc-900">Xem các lớp đang mở</span>
-                  <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-300 transition-colors group-hover:text-zinc-900" aria-hidden />
-                </div>
+            <div
+              key={grade.grade}
+              id="grade-panel"
+              role="tabpanel"
+              aria-labelledby={`grade-tab-${grade.grade}`}
+              className="apex-fade mt-3 grid gap-6 rounded-[1.75rem] p-4 sm:p-8 lg:grid-cols-[5fr_7fr] lg:gap-10"
+              style={{ background: grade.tint }}
+            >
+              <div className="flex flex-col items-start px-1 py-2 sm:px-0">
+                <h3 className={`${DISPLAY} text-3xl font-bold leading-tight tracking-tight`} style={{ color: grade.ink }}>
+                  {grade.title}
+                </h3>
+                <p className="mt-3 text-base leading-relaxed text-[var(--ink)]">{grade.goal}</p>
+                <figure className="mt-6">
+                  <p className={`${MATH} text-2xl sm:text-3xl`} style={{ color: grade.ink }}>{grade.formula}</p>
+                  <figcaption className="mt-1 text-xs" style={{ color: grade.ink }}>{grade.formulaName}</figcaption>
+                </figure>
+                <Button
+                  onClick={() => openConsultForGrade(grade.grade)}
+                  className="mt-8 h-11 rounded-full px-6 font-semibold shadow-none hover:brightness-110 lg:mt-auto"
+                  style={{ background: grade.color, color: inkOn(grade.color) }}
+                >
+                  Đăng ký học thử lớp {grade.grade}
+                </Button>
               </div>
-            </Link>
+
+              <div className="rounded-2xl bg-white p-5 sm:p-7">
+                <h4 className="text-sm font-semibold">Nội dung trọng tâm</h4>
+                <ol className="mt-2 sm:columns-2 sm:gap-8">
+                  {grade.topics.map((t, i) => (
+                    <li key={t} className="flex break-inside-avoid items-baseline gap-3 border-b border-[var(--line)] py-3 text-sm leading-snug">
+                      <span className={`${DISPLAY} w-5 shrink-0 text-base font-bold tabular-nums`} style={{ color: grade.ink }}>
+                        {i + 1}
+                      </span>
+                      {t}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </div>
           </div>
         </section>
 
-        {/* 3. HỆ THỐNG HỌC TẬP */}
-        <section id="features" className={SECTION}>
-          <SectionHead
-            icon={Video}
-            eyebrow="Hệ thống học tập"
-            title="Mọi thứ cho việc học nằm trong một tài khoản"
-            body="Học sinh vào lớp, làm bài, xem lịch và theo dõi học phí ngay trên cùng một nền tảng."
-          />
-          <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {FEATURES.map((f) => (
-              <li key={f.title} className={cn(CARD, CARD_HOVER, "flex flex-col gap-5 p-6")}>
-                <span className={cn(ICON_TILE, "h-11 w-11")}>
-                  <f.icon className="h-5 w-5" aria-hidden />
-                </span>
-                <div>
-                  <h3 className="text-base font-semibold text-zinc-900">{f.title}</h3>
-                  <p className="mt-1.5 text-sm leading-relaxed text-zinc-500">{f.body}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        {/* 4. CHƯƠNG TRÌNH BA KHỐI THPT */}
-        <section id="classes" className={SECTION}>
-          <SectionHead
-            icon={GraduationCap}
-            eyebrow="Chương trình"
-            title="Chương trình Toán ba khối THPT"
-            body="Nội dung bám sát chương trình Toán lớp 10, 11 và 12. Lịch học và học phí các lớp đang mở có ở trang Lịch và học phí."
-          />
-
-          <div className="mt-10 grid gap-4 lg:grid-cols-3">
-            {GRADES.map((g) => (
-              <article key={g.grade} className={cn(CARD, CARD_HOVER, "overflow-hidden")}>
-                <div className="flex items-center gap-3.5 px-6 py-5 sm:px-7" style={{ background: g.tint }}>
-                  <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl text-lg font-semibold tabular-nums" style={solid(g.color)}>
-                    {g.grade}
-                  </span>
-                  <div className="min-w-0">
-                    <h3 className="text-xl font-semibold tracking-tight" style={{ color: g.ink }}>Lớp {g.grade}</h3>
-                    <p className="text-sm font-medium" style={{ color: g.ink }}>{g.title}</p>
-                  </div>
-                </div>
-
-                <div className="p-6 sm:p-7">
-                  <p className="text-sm leading-relaxed text-zinc-500">{g.goal}</p>
-
-                  <h4 className="mt-6 text-sm font-semibold text-zinc-900">Nội dung trọng tâm</h4>
-                  <ul className="mt-3 space-y-2">
-                    {g.topics.map((t) => (
-                      <li key={t} className="flex items-start gap-2.5 text-sm leading-snug text-zinc-700">
-                        <Check className="mt-0.5 h-4 w-4 shrink-0" style={{ color: g.color }} aria-hidden />
-                        {t}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </article>
-            ))}
-          </div>
-
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Button onClick={openConsult} className={cn("h-11 rounded-full px-6 text-sm font-semibold", PRIMARY)}>
-              Đăng ký học thử
-            </Button>
-            <Button asChild variant="outline" className={cn("h-11 rounded-full px-6 text-sm font-semibold", OUTLINE)}>
-              <Link to="/lop-hoc">Xem lịch và học phí</Link>
-            </Button>
-          </div>
-        </section>
-
-        {/* 5. LỘ TRÌNH 3 BƯỚC */}
+        {/* 5. LỘ TRÌNH 3 BƯỚC: bậc thang đi lên */}
         <section id="workflow" className={SECTION}>
-          <SectionHead
-            icon={CalendarDays}
-            eyebrow="Lộ trình"
-            title="Lộ trình học cá nhân hóa"
-            body="Ba bước giúp học sinh từ mất gốc đến đạt điểm số mong muốn nhanh nhất."
-          />
-
-          <ol className="mt-10 grid gap-4 md:grid-cols-3">
-            {STEPS.map((st, i) => (
-              <li key={st.n} className={cn(CARD, CARD_HOVER, "flex flex-col gap-5 p-6 sm:p-7")}>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="grid h-10 w-10 place-items-center rounded-full bg-[#0B1B3A] text-sm font-semibold text-[#FFB547]">{st.n}</span>
-                  <span className="flex gap-1" aria-hidden>
-                    {STEPS.map((_, k) => (
-                      <span key={k} className={cn("h-1.5 w-8 rounded-full", k <= i ? "bg-[#0B1B3A]" : "bg-zinc-200")} />
-                    ))}
+          <div className={WRAP}>
+            <h2 className={H2}>Lộ trình học cá nhân hóa</h2>
+            <p className={LEAD}>Ba bước giúp học sinh từ mất gốc đến đạt điểm số mong muốn nhanh nhất.</p>
+            <ol className="mt-10 grid gap-4 md:grid-cols-3 md:items-end">
+              {STEPS.map((st, i) => (
+                <li key={st.n} className={cn("flex flex-col justify-between gap-8 rounded-[1.75rem] p-7 md:rounded-b-lg", STEP_STYLES[i % STEP_STYLES.length])}>
+                  <span aria-hidden className={cn(DISPLAY, "text-7xl font-extrabold leading-none", i === 2 ? "text-[var(--sun)]" : "text-[var(--brand)]")}>
+                    {st.n}
                   </span>
-                </div>
-                <div>
-                  <h3 className="text-lg font-semibold text-zinc-900">{st.title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-zinc-500">{st.body}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
+                  <div>
+                    <h3 className={`${DISPLAY} text-xl font-bold leading-snug`}>{st.title}</h3>
+                    <p className="mt-2.5 text-sm leading-relaxed opacity-80">{st.body}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+            {/* trục hoành dưới bậc thang */}
+            <div aria-hidden className="relative mt-3 hidden h-px bg-[var(--ink)] md:block">
+              <span className="absolute right-0 -top-[3.5px] h-2 w-2 rotate-45 border-r border-t border-[var(--ink)]" />
+            </div>
+          </div>
         </section>
 
         {/* 6. GIÁO VIÊN */}
-        <section id="teacher" className={SECTION}>
-          <div className={cn(CARD, "grid gap-8 overflow-hidden p-5 sm:p-8 lg:grid-cols-12 lg:gap-12")}>
-            <div className="lg:col-span-4">
+        <section id="teacher" className={cn(SECTION, "border-y border-[var(--line)] bg-white")}>
+          <div className={cn(WRAP, "grid gap-10 lg:grid-cols-[21rem_minmax(0,1fr)] lg:gap-16")}>
+            <figure className="mx-auto w-full max-w-sm lg:sticky lg:top-24 lg:self-start">
               {SITE.teacher.photo ? (
-                <img src={SITE.teacher.photo} alt={SITE.teacher.name || "Giáo viên"} className="aspect-[4/5] w-full rounded-2xl object-cover" />
+                <img src={SITE.teacher.photo} alt={SITE.teacher.name || "Giáo viên"} className="aspect-[4/5] w-full rounded-[1.75rem] object-cover" />
               ) : (
-                <div className="grid aspect-[4/5] w-full place-items-center overflow-hidden rounded-2xl bg-zinc-100" aria-hidden>
-                  <span className="font-serif text-[9rem] italic leading-none text-zinc-300">∫</span>
+                <div aria-hidden className="apex-paper relative grid aspect-[4/3] w-full place-items-center overflow-hidden rounded-[1.75rem] border border-[var(--line)] lg:aspect-[4/5]">
+                  <span className="absolute inset-y-0 left-10 w-px bg-[var(--pen)] opacity-60" />
+                  <span className={`${MATH} text-[10rem] leading-none text-[var(--brand)]`}>∫</span>
                 </div>
               )}
               {(SITE.teacher.name || SITE.teacher.role) && (
-                <div className="mt-4">
-                  {SITE.teacher.name && <p className="text-lg font-semibold text-zinc-900">{SITE.teacher.name}</p>}
-                  <p className="text-sm text-zinc-500">{SITE.teacher.role}</p>
-                </div>
+                <figcaption className="mt-4">
+                  {SITE.teacher.name && <p className="text-lg font-semibold">{SITE.teacher.name}</p>}
+                  <p className="text-sm text-[var(--muted)]">{SITE.teacher.role}</p>
+                </figcaption>
               )}
-            </div>
+            </figure>
 
-            <div className="lg:col-span-8">
-              <span className={EYEBROW}>
-                <Users className="h-3.5 w-3.5 text-zinc-400" aria-hidden /> Giáo viên
-              </span>
-              <h2 className={`${H2} mt-4`}>Dạy để học sinh tự nghĩ ra cách làm</h2>
-              <div className="mt-4 max-w-2xl space-y-4 text-base leading-relaxed text-zinc-500">
+            <div>
+              <h2 className={H2}>Dạy để học sinh tự nghĩ ra cách làm</h2>
+              <div className="mt-6 max-w-2xl space-y-4 text-base leading-relaxed text-[var(--muted)] sm:text-lg">
                 <p>
                   Với thầy, học Toán không phải là nhớ thật nhiều công thức. Một bài toán khó sẽ dễ lại khi học sinh nhìn ra được bản chất của nó, và sự tự tin đến từ đó.
                 </p>
@@ -839,31 +1185,39 @@ export default function ClassLandingPage() {
                 </p>
               </div>
 
-              <ul className="mt-8 grid gap-3 sm:grid-cols-2">
+              <ul className="mt-10 grid gap-x-10 sm:grid-cols-2">
                 {PILLARS.map((p) => (
-                  <li key={p.title} className="rounded-xl border border-zinc-200 p-4">
-                    <h3 className="text-sm font-semibold text-zinc-900">{p.title}</h3>
-                    <p className="mt-1 text-sm leading-relaxed text-zinc-500">{p.body}</p>
+                  <li key={p.title} className="border-t border-[var(--line)] py-5">
+                    <h3 className="flex items-start gap-2.5 text-base font-semibold">
+                      <Check className="mt-0.5 h-5 w-5 shrink-0 text-[var(--pen)]" strokeWidth={3} aria-hidden /> {p.title}
+                    </h3>
+                    <p className="mt-2 pl-[1.875rem] text-sm leading-relaxed text-[var(--muted)]">{p.body}</p>
                   </li>
                 ))}
               </ul>
 
               {(phoneHref || zaloHref || facebookHref) && (
-                <div className="mt-6 flex flex-wrap gap-2">
+                <div className="mt-4 flex flex-wrap gap-2">
                   {phoneHref && (
-                    <a href={phoneHref} className={CHIP_BTN}>
-                      <Phone className="h-4 w-4 text-zinc-400" aria-hidden /> Gọi {phoneLabel}
-                    </a>
+                    <Button asChild className={cn(PRIMARY, "h-11 px-5")}>
+                      <a href={phoneHref}>
+                        <Phone aria-hidden /> Gọi {phoneLabel}
+                      </a>
+                    </Button>
                   )}
                   {zaloHref && (
-                    <a href={zaloHref} target="_blank" rel="noreferrer" className={CHIP_BTN}>
-                      <MessageCircle className="h-4 w-4 text-zinc-400" aria-hidden /> Nhắn Zalo
-                    </a>
+                    <Button asChild variant="outline" className={cn(OUTLINE, "h-11 px-5")}>
+                      <a href={zaloHref} target="_blank" rel="noreferrer">
+                        <MessageCircle aria-hidden /> Nhắn Zalo
+                      </a>
+                    </Button>
                   )}
                   {facebookHref && (
-                    <a href={facebookHref} target="_blank" rel="noreferrer" className={CHIP_BTN}>
-                      <FacebookIcon className="h-4 w-4 text-zinc-400" /> Facebook
-                    </a>
+                    <Button asChild variant="outline" className={cn(OUTLINE, "h-11 px-5")}>
+                      <a href={facebookHref} target="_blank" rel="noreferrer">
+                        <FacebookIcon className="h-4 w-4" /> Facebook
+                      </a>
+                    </Button>
                   )}
                 </div>
               )}
@@ -872,48 +1226,55 @@ export default function ClassLandingPage() {
         </section>
 
         {/* 7. CẢM NHẬN */}
-        <section id="feedbacks" className={SECTION}>
-          <SectionHead icon={MessageSquare} eyebrow="Cảm nhận" title="Học sinh nói gì về lớp" />
-          <div className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-2">
-            {FEEDBACKS.map((f) => {
-              const color = String(resolveStudentColor(null, f.name));
-              return (
-                <figure key={f.name} className={cn(CARD, CARD_HOVER, "flex flex-col justify-between gap-5 p-6 sm:p-7")}>
-                  <div>
-                    <span aria-hidden className="block font-serif text-6xl leading-none text-zinc-300">“</span>
-                    <blockquote className="-mt-2 text-base leading-relaxed text-zinc-700">{f.quote}</blockquote>
-                  </div>
-                  <figcaption className="flex items-center gap-3 border-t border-zinc-100 pt-4">
-                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-semibold" style={solid(color)}>{f.initials}</div>
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-semibold text-zinc-900">{f.name}</h3>
-                      <span className="text-xs text-zinc-500">{f.role}</span>
-                    </div>
-                  </figcaption>
-                </figure>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 8. KÊU GỌI HÀNH ĐỘNG */}
-        <section className="mx-auto max-w-7xl px-4 pb-6 pt-20 sm:px-6 sm:pt-24 lg:px-8">
-          <div className={cn(CARD, "flex flex-col gap-8 p-6 sm:p-10 lg:flex-row lg:items-center lg:justify-between")}>
-            <div className="max-w-xl">
-              <h2 className={H2}>Bắt đầu bằng một buổi học thử</h2>
-              <p className="mt-3 text-base leading-relaxed text-zinc-500">
-                Điền form ngắn, thầy cô sẽ liên hệ qua Gmail để xếp lớp và gửi đề thi cho bạn.
-              </p>
+        {FEEDBACKS.length > 0 && (
+          <section id="feedbacks" className={SECTION}>
+            <div className={WRAP}>
+              <h2 className={H2}>Học sinh nói gì về lớp</h2>
+              <div className="mt-10 grid gap-px overflow-hidden rounded-[1.75rem] border border-[var(--line)] bg-[var(--line)] md:grid-cols-2">
+                {FEEDBACKS.map((item) => {
+                  const color = String(resolveStudentColor(null, item.name));
+                  return (
+                    <figure key={item.name} className="flex flex-col justify-between gap-8 bg-white p-7 sm:p-10">
+                      <blockquote className="text-lg leading-relaxed sm:text-xl">
+                        <span aria-hidden className={`${DISPLAY} block h-10 text-7xl font-extrabold leading-none text-[var(--brand)]`}>“</span>
+                        {item.quote}
+                      </blockquote>
+                      <figcaption className="flex items-center gap-3">
+                        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-sm font-semibold" style={{ background: color, color: inkOn(color) }}>
+                          {item.initials}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold">{item.name}</span>
+                          <span className="block text-xs text-[var(--muted)]">{item.role}</span>
+                        </span>
+                      </figcaption>
+                    </figure>
+                  );
+                })}
+              </div>
             </div>
-            <div className="flex flex-col gap-3 sm:flex-row lg:shrink-0">
-              <Button onClick={openConsult} className={cn("h-12 w-full rounded-full px-7 text-base font-semibold sm:w-auto", PRIMARY)}>
+          </section>
+        )}
+
+        {/* 8. KÊU GỌI HÀNH ĐỘNG: dải màu tràn viền, parabol có tiếp tuyến tại đỉnh */}
+        <section ref={finalCtaRef} className="relative overflow-hidden bg-[var(--brand)] text-[var(--on-brand)]">
+          <svg aria-hidden viewBox="0 0 400 300" className="pointer-events-none absolute -bottom-6 right-0 hidden h-[92%] lg:block">
+            <path d="M20 300Q200-200 380 300" fill="none" stroke="currentColor" strokeOpacity="0.3" strokeWidth="2" />
+            <path d="M90 50H310" stroke="var(--sun)" strokeWidth="2" strokeDasharray="7 7" />
+            <circle cx="200" cy="50" r="8" fill="var(--sun)" />
+          </svg>
+          <div className={cn(WRAP, "relative py-20 sm:py-28")}>
+            <h2 className={`${DISPLAY} max-w-2xl text-balance text-[clamp(2.25rem,5.5vw,4rem)] font-extrabold leading-[1.12] tracking-[-0.025em]`}>
+              Bắt đầu bằng một buổi học thử
+            </h2>
+            <p className="mt-5 max-w-lg text-base leading-relaxed opacity-85 sm:text-lg">
+              Điền form ngắn, thầy cô sẽ liên hệ qua Gmail để xếp lớp và gửi đề thi cho bạn.
+            </p>
+            <div className="mt-9 flex flex-col gap-3 sm:flex-row">
+              <Button onClick={openConsult} className="h-12 rounded-full bg-[var(--sun)] px-8 text-base font-semibold text-[#2A1020] shadow-none hover:bg-[var(--sun)] hover:brightness-105">
                 Đăng ký học thử
               </Button>
-              <Button
-                variant="outline"
-                onClick={() => { setAuthMode("login"); setShowAuthModal(true); }}
-                className={cn("h-12 w-full rounded-full px-6 text-base font-semibold sm:w-auto", OUTLINE)}
-              >
+              <Button variant="outline" onClick={openLogin} className="h-12 rounded-full border-white/35 bg-transparent px-6 text-base font-semibold text-[var(--on-brand)] shadow-none hover:bg-white/10 hover:text-[var(--on-brand)]">
                 Đăng nhập học viên
               </Button>
             </div>
@@ -921,167 +1282,193 @@ export default function ClassLandingPage() {
         </section>
       </main>
 
-      {/* 9. FOOTER: thẻ bo góc cùng kiểu các khối khác */}
-      <footer className="mx-auto max-w-7xl px-4 pb-6 sm:px-6 lg:px-8">
-        <div className={cn(CARD, "overflow-hidden")}>
-          <div className="grid gap-10 p-6 sm:p-10 md:grid-cols-[1.4fr_1fr_1fr] md:gap-12">
-            <div>
-              <div className="flex items-center gap-2.5">
-                <span className="grid h-9 w-9 place-items-center rounded-full bg-[#0B1B3A] text-base font-semibold text-[#FFB547]">A</span>
-                <span className="text-lg font-semibold tracking-tight text-zinc-900">{SITE.brand}</span>
-              </div>
-              <p className="mt-4 max-w-sm text-sm leading-relaxed text-zinc-500">
-                Lớp Toán THPT, rèn tư duy bản chất và luyện đề theo cấu trúc đề thi. Đồng hành cùng học sinh lớp 10, 11 và 12.
-              </p>
+      {/* 9. CHÂN TRANG (chừa chỗ cho thanh nút cố định trên điện thoại) */}
+      <footer className="bg-[var(--ink)] pb-24 text-white md:pb-0">
+        <div className={cn(WRAP, "grid gap-10 py-14 md:grid-cols-[1.4fr_1fr_1fr] md:gap-12")}>
+          <div>
+            <div className="flex items-center gap-2.5">
+              <LogoMark className="h-9 w-9" invert />
+              <span className={`${DISPLAY} text-xl font-bold tracking-tight`}>{SITE.brand}</span>
             </div>
-
-            <div>
-              <h3 className="text-sm font-semibold text-zinc-900">Thông tin liên hệ</h3>
-              <ul className="mt-4 space-y-2.5 text-sm text-zinc-600">
-                {phoneHref && (
-                  <li>
-                    <a href={phoneHref} className={`inline-flex items-center gap-2.5 ${FOOT_LINK}`}>
-                      <Phone className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden /> {phoneLabel}
-                    </a>
-                  </li>
-                )}
-                {zaloHref && (
-                  <li>
-                    <a href={zaloHref} target="_blank" rel="noreferrer" className={`inline-flex items-center gap-2.5 ${FOOT_LINK}`}>
-                      <MessageCircle className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden /> Nhắn Zalo
-                    </a>
-                  </li>
-                )}
-                {facebookHref && (
-                  <li>
-                    <a href={facebookHref} target="_blank" rel="noreferrer" className={`inline-flex items-center gap-2.5 ${FOOT_LINK}`}>
-                      <FacebookIcon className="h-4 w-4 shrink-0 text-zinc-400" /> Facebook
-                    </a>
-                  </li>
-                )}
-                {(addressText || mapsHref) && (
-                  <li>
-                    {mapsHref ? (
-                      <a
-                        href={mapsHref}
-                        target="_blank"
-                        rel="noreferrer"
-                        aria-label={`${addressText || "Địa chỉ lớp"}, mở Google Maps`}
-                        className={`inline-flex items-start gap-2.5 ${FOOT_LINK}`}
-                      >
-                        <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" aria-hidden /> {addressText || "Xem trên Google Maps"}
-                      </a>
-                    ) : (
-                      <span className="inline-flex items-start gap-2.5">
-                        <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" aria-hidden /> {addressText}
-                      </span>
-                    )}
-                  </li>
-                )}
-                {!hasContact && <li className="text-zinc-500">Liên hệ qua form đăng ký học thử ở trên.</li>}
-              </ul>
-            </div>
-
-            <div>
-              <h3 className="text-sm font-semibold text-zinc-900">Liên kết nhanh</h3>
-              <ul className="mt-4 space-y-2.5 text-sm text-zinc-600">
-                <li><button type="button" onClick={() => scrollToId("classes")} className={FOOT_LINK}>Chương trình</button></li>
-                <li><button type="button" onClick={() => scrollToId("workflow")} className={FOOT_LINK}>Lộ trình học</button></li>
-                <li><button type="button" onClick={() => scrollToId("teacher")} className={FOOT_LINK}>Giáo viên</button></li>
-                <li><Link to="/lop-hoc" className={FOOT_LINK}>Lịch và học phí</Link></li>
-                <li><button type="button" onClick={() => { setAuthMode("login"); setShowAuthModal(true); }} className={FOOT_LINK}>Đăng nhập học viên</button></li>
-              </ul>
-            </div>
-          </div>
-
-          <div className="border-t border-zinc-100 px-6 py-4 sm:px-10">
-            <p className="text-center text-xs text-zinc-500">
-              © {new Date().getFullYear()} {SITE.brand}{addressText && `. ${addressText}`}.
+            <p className="mt-4 max-w-sm text-sm leading-relaxed text-white/65">
+              Lớp Toán THPT, rèn tư duy bản chất và luyện đề theo cấu trúc đề thi. Đồng hành cùng học sinh lớp 10, 11 và 12.
             </p>
           </div>
+
+          <div>
+            <h3 className="text-sm font-semibold">Thông tin liên hệ</h3>
+            <ul className="mt-4 space-y-3 text-sm">
+              {phoneHref && (
+                <li>
+                  <a href={phoneHref} className={FOOT_LINK}>
+                    <Phone className="h-4 w-4 shrink-0" aria-hidden /> {phoneLabel}
+                  </a>
+                </li>
+              )}
+              {zaloHref && (
+                <li>
+                  <a href={zaloHref} target="_blank" rel="noreferrer" className={FOOT_LINK}>
+                    <MessageCircle className="h-4 w-4 shrink-0" aria-hidden /> Nhắn Zalo
+                  </a>
+                </li>
+              )}
+              {facebookHref && (
+                <li>
+                  <a href={facebookHref} target="_blank" rel="noreferrer" className={FOOT_LINK}>
+                    <FacebookIcon className="h-4 w-4 shrink-0" /> Facebook
+                  </a>
+                </li>
+              )}
+              {(addressText || mapsHref) && (
+                <li>
+                  {mapsHref ? (
+                    <a href={mapsHref} target="_blank" rel="noreferrer" aria-label={`${addressText || "Địa chỉ lớp"}, mở Google Maps`} className={FOOT_LINK}>
+                      <MapPin className="h-4 w-4 shrink-0" aria-hidden /> {addressText || "Xem trên Google Maps"}
+                    </a>
+                  ) : (
+                    <span className="inline-flex items-center gap-2.5 text-white/70">
+                      <MapPin className="h-4 w-4 shrink-0" aria-hidden /> {addressText}
+                    </span>
+                  )}
+                </li>
+              )}
+              {!hasContact && <li className="text-white/70">Liên hệ qua form đăng ký học thử ở trên.</li>}
+            </ul>
+          </div>
+
+          <div>
+            <h3 className="text-sm font-semibold">Liên kết nhanh</h3>
+            <ul className="mt-4 space-y-3 text-sm">
+              <li><button type="button" onClick={() => scrollToId("classes")} className={FOOT_LINK}>Chương trình</button></li>
+              <li><button type="button" onClick={() => scrollToId("workflow")} className={FOOT_LINK}>Lộ trình học</button></li>
+              <li><button type="button" onClick={() => scrollToId("teacher")} className={FOOT_LINK}>Giáo viên</button></li>
+              <li><Link to="/lop-hoc" className={FOOT_LINK}>Lịch và học phí</Link></li>
+              <li><button type="button" onClick={openLogin} className={FOOT_LINK}>Đăng nhập học viên</button></li>
+            </ul>
+          </div>
+        </div>
+
+        <div className="border-t border-white/10">
+          <p className={cn(WRAP, "py-5 text-xs text-white/55")}>
+            © {new Date().getFullYear()} {SITE.brand}{addressText && `. ${addressText}`}.
+          </p>
         </div>
       </footer>
 
+      {/* Nút đăng ký cố định ở đáy, chỉ trên điện thoại */}
+      {showDock && (
+        <div className="apex-fade fixed inset-x-0 bottom-0 z-40 border-t border-[var(--line)] bg-[var(--glass)] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md md:hidden">
+          <Button onClick={openConsult} className={cn(PRIMARY, "h-12 w-full text-base")}>
+            Đăng ký học thử
+          </Button>
+        </div>
+      )}
+
       {/* POPUP ĐĂNG KÝ HỌC THỬ */}
       {showConsultModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-zinc-950/50 p-4 backdrop-blur-sm" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowConsultModal(false); }}>
-          <div role="dialog" aria-modal="true" aria-label="Đăng ký học thử" className={cn(MODAL, "my-8 max-h-[92vh] max-w-2xl")}>
+        <div className={BACKDROP} onMouseDown={(e) => { if (e.target === e.currentTarget) setShowConsultModal(false); }}>
+          <div role="dialog" aria-modal="true" aria-label="Đăng ký học thử" className={cn(SHEET, "max-w-[60rem] lg:flex-row")}>
             <button type="button" aria-label="Đóng" className={CLOSE} onClick={() => setShowConsultModal(false)}>
               <X className="h-5 w-5" />
             </button>
 
-            <div className="max-h-[92vh] overflow-y-auto">
-              <div className="flex items-center gap-3 border-b border-zinc-100 px-6 py-5 pr-16 sm:px-8">
-                <div className={cn(ICON_TILE, "h-10 w-10")}>
-                  <MessageSquare className="h-5 w-5" />
+            <aside className="hidden w-[17rem] shrink-0 flex-col justify-between gap-8 bg-[var(--brand)] p-8 text-[var(--on-brand)] lg:flex">
+              <div>
+                <LogoMark className="h-11 w-11" invert />
+                <h2 className={`${DISPLAY} mt-6 text-3xl font-bold leading-[1.2]`}>Đăng ký học thử và nhận đề thi</h2>
+                <p className="mt-3 text-sm leading-relaxed opacity-80">Bứt phá điểm số cùng phương pháp học tư duy hiện đại.</p>
+              </div>
+              {(phoneHref || zaloHref) && (
+                <div className="space-y-2.5 text-sm">
+                  <p className="opacity-75">Cần hỏi trước khi đăng ký?</p>
+                  {phoneHref && (
+                    <a href={phoneHref} className="flex items-center gap-2 font-semibold hover:underline">
+                      <Phone className="h-4 w-4" aria-hidden /> {phoneLabel}
+                    </a>
+                  )}
+                  {zaloHref && (
+                    <a href={zaloHref} target="_blank" rel="noreferrer" className="flex items-center gap-2 font-semibold hover:underline">
+                      <MessageCircle className="h-4 w-4" aria-hidden /> Nhắn Zalo
+                    </a>
+                  )}
                 </div>
-                <div className="min-w-0">
-                  <h2 className="text-lg font-semibold text-zinc-900">Đăng ký học thử và nhận đề thi</h2>
-                  <p className="text-sm text-zinc-500">Bứt phá điểm số cùng phương pháp học tư duy hiện đại.</p>
-                </div>
+              )}
+            </aside>
+
+            <form onSubmit={handleConsultSubmit} className="flex min-h-0 flex-1 flex-col">
+              <div className="border-b border-[var(--line)] py-4 pl-5 pr-16 sm:pl-8">
+                <h3 className={`${DISPLAY} text-xl font-bold leading-snug`}>
+                  <span className="lg:hidden">Đăng ký học thử và nhận đề thi</span>
+                  <span className="hidden lg:inline">Thông tin đăng ký</span>
+                </h3>
+                <p className="text-sm text-[var(--muted)]">Các ô có dấu <Required /> là bắt buộc.</p>
               </div>
 
-              <form onSubmit={handleConsultSubmit} className="space-y-4 bg-zinc-50/60 px-4 py-5 sm:px-6">
-                <div className={cn(BLOCK, "bg-white")}>
+              <div className="min-h-0 flex-1 space-y-8 overflow-y-auto overscroll-contain px-5 py-6 sm:px-8">
+                <div className="space-y-4">
                   <StepHead n={1} title="Thông tin cá nhân học sinh" />
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                    <div className="space-y-1.5">
-                      <Label className={LABEL}>Họ và tên <span className="text-rose-500">*</span></Label>
-                      <Input autoComplete="name" placeholder="Ví dụ: Nguyễn Văn A" className={FIELD} value={studentForm.fullName} onChange={e => setStudentForm({ ...studentForm, fullName: e.target.value })} />
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label htmlFor="trial-name" className={LABEL}>Họ và tên <Required /></Label>
+                      <Input id="trial-name" autoComplete="name" placeholder="Ví dụ: Nguyễn Văn A" className={FIELD} value={studentForm.fullName} onChange={e => setStudentForm({ ...studentForm, fullName: e.target.value })} />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className={LABEL}>Địa chỉ Gmail <span className="text-rose-500">*</span></Label>
-                      <Input type="email" autoComplete="email" placeholder="hocsinh@gmail.com" className={FIELD} value={studentForm.email} onChange={e => setStudentForm({ ...studentForm, email: e.target.value })} />
+                      <Label htmlFor="trial-email" className={LABEL}>Địa chỉ Gmail <Required /></Label>
+                      <Input id="trial-email" type="email" autoComplete="email" placeholder="hocsinh@gmail.com" className={FIELD} value={studentForm.email} onChange={e => setStudentForm({ ...studentForm, email: e.target.value })} />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className={LABEL}>Ngày sinh <span className="text-rose-500">*</span></Label>
-                      <Input type="date" max={todayStr()} className={FIELD} value={studentForm.dob} onChange={e => setStudentForm({ ...studentForm, dob: e.target.value })} />
+                      <Label htmlFor="trial-dob" className={LABEL}>Ngày sinh <Required /></Label>
+                      <Input id="trial-dob" type="date" max={todayStr()} className={FIELD} value={studentForm.dob} onChange={e => setStudentForm({ ...studentForm, dob: e.target.value })} />
                     </div>
                   </div>
                 </div>
 
-                <div className={cn(BLOCK, "bg-white")}>
-                  <StepHead n={2} title="Khu vực hiện tại đang sinh sống" icon={MapPin} />
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-4">
+                  <StepHead n={2} title="Khu vực hiện tại đang sinh sống" />
+                  <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <Label className={LABEL}>Tỉnh / Thành phố <span className="text-rose-500">*</span></Label>
-                      <select className={SELECT} value={studentForm.city} onChange={e => setStudentForm({ ...studentForm, city: e.target.value })}>
+                      <Label htmlFor="trial-city" className={LABEL}>Tỉnh / Thành phố <Required /></Label>
+                      <select id="trial-city" className={SELECT} value={studentForm.city} onChange={e => setStudentForm({ ...studentForm, city: e.target.value })}>
                         <option value="">-- Chọn Tỉnh / Thành --</option>
                         {VIETNAM_PROVINCES.map(p => <option key={p} value={p}>{p}</option>)}
                       </select>
                     </div>
                     <div className="space-y-1.5">
-                      <Label className={LABEL}>Địa chỉ chi tiết (số nhà, đường)</Label>
-                      <Input placeholder="Số 12, ngõ 34, đường Lê Lợi..." className={FIELD} value={studentForm.address} onChange={e => setStudentForm({ ...studentForm, address: e.target.value })} />
+                      <Label htmlFor="trial-address" className={LABEL}>Địa chỉ chi tiết (số nhà, đường)</Label>
+                      <Input id="trial-address" placeholder="Số 12, ngõ 34, đường Lê Lợi..." className={FIELD} value={studentForm.address} onChange={e => setStudentForm({ ...studentForm, address: e.target.value })} />
                     </div>
                   </div>
                 </div>
 
-                <div className={cn(BLOCK, "bg-white")}>
-                  <StepHead n={3} title="Thông tin trường học" icon={School} />
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-4">
+                  <StepHead n={3} title="Thông tin trường học" />
+                  <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <Label className={LABEL}>Tên trường đang học <span className="text-rose-500">*</span></Label>
-                      <Input placeholder="Ví dụ: THPT Chuyên Nguyễn Huệ" className={FIELD} value={studentForm.schoolName} onChange={e => setStudentForm({ ...studentForm, schoolName: e.target.value })} />
+                      <Label htmlFor="trial-school" className={LABEL}>Tên trường đang học <Required /></Label>
+                      <Input id="trial-school" placeholder="Ví dụ: THPT Chuyên Nguyễn Huệ" className={FIELD} value={studentForm.schoolName} onChange={e => setStudentForm({ ...studentForm, schoolName: e.target.value })} />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className={LABEL}>Thuộc Tỉnh / Thành phố <span className="text-rose-500">*</span></Label>
-                      <select className={SELECT} value={studentForm.schoolCity} onChange={e => setStudentForm({ ...studentForm, schoolCity: e.target.value })}>
+                      <Label htmlFor="trial-school-city" className={LABEL}>Thuộc Tỉnh / Thành phố <Required /></Label>
+                      <select id="trial-school-city" className={SELECT} value={studentForm.schoolCity} onChange={e => setStudentForm({ ...studentForm, schoolCity: e.target.value })}>
                         <option value="">-- Chọn Tỉnh / Thành --</option>
                         {VIETNAM_PROVINCES.map(p => <option key={p} value={p}>{p}</option>)}
                       </select>
                     </div>
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className={LABEL}>Khối lớp <span className="text-rose-500">*</span></Label>
-                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Khối lớp">
+                  <div className="space-y-2">
+                    <p className={LABEL}>Khối lớp <Required /></p>
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Khối lớp">
                       {GRADE_OPTIONS.map((o) => (
                         <button
                           key={o.value}
                           type="button"
                           aria-pressed={studentForm.grade === o.value}
                           onClick={() => setStudentForm({ ...studentForm, grade: o.value })}
-                          className={pillBtn(studentForm.grade === o.value)}
+                          className={cn(
+                            "h-10 rounded-full border px-4 text-sm font-medium transition-colors",
+                            FOCUS,
+                            studentForm.grade === o.value ? "border-[var(--brand)] bg-[var(--brand)] text-[var(--on-brand)]" : "border-[var(--line)] bg-white hover:bg-[var(--tint)]"
+                          )}
                         >
                           {o.label}
                         </button>
@@ -1090,118 +1477,122 @@ export default function ClassLandingPage() {
                   </div>
                 </div>
 
-                <div className={cn(BLOCK, "bg-white")}>
-                  <div className="flex items-center justify-between gap-3">
-                    <StepHead n={4} title="Lịch rảnh mong muốn đăng ký" icon={Calendar} />
-                    <button type="button" onClick={addWeeklySlot} className={CHIP_BTN}>
-                      <Plus className="h-4 w-4" /> Thêm lịch
-                    </button>
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <StepHead n={4} title="Lịch rảnh mong muốn đăng ký" />
+                    <Button type="button" variant="outline" onClick={addWeeklySlot} className={cn(OUTLINE, "h-9 px-4")}>
+                      <Plus aria-hidden /> Thêm lịch
+                    </Button>
                   </div>
 
                   {studentForm.slots.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-zinc-300 py-5 text-center text-sm text-zinc-500">
+                    <p className="rounded-xl border border-dashed border-[var(--line)] px-4 py-5 text-center text-sm text-[var(--muted)]">
                       Chưa đăng ký lịch biểu nào. Bấm nút Thêm lịch để tự chọn ca.
                     </p>
                   ) : (
-                    <div className="max-h-[170px] space-y-2 overflow-y-auto pr-1">
+                    <div className="space-y-2">
                       {studentForm.slots.map((slot, index) => (
-                        <div key={index} className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5">
-                          <select className={cn(SELECT, "h-10 min-w-[100px] flex-1 text-sm")} value={slot.day} onChange={e => updateWeeklySlot(index, "day", e.target.value)}>
+                        // Điện thoại: hàng trên là thứ + nút xóa, hàng dưới là giờ. Màn rộng: tất cả một hàng.
+                        <div key={index} className="grid grid-cols-[1fr_auto] items-center gap-2 rounded-2xl bg-[var(--paper)] p-2.5 sm:flex">
+                          <select aria-label="Thứ trong tuần" className={cn(SELECT, "h-10 sm:w-32")} value={slot.day} onChange={e => updateWeeklySlot(index, "day", e.target.value)}>
                             {WEEK_DAYS.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
                           </select>
-                          <div className="flex items-center gap-1.5 text-sm text-zinc-500">
-                            <span>Từ</span>
-                            <Input type="time" className={cn(FIELD, "h-10 w-28 px-2")} value={slot.startTime} onChange={e => updateWeeklySlot(index, "startTime", e.target.value)} />
-                            <span>đến</span>
-                            <Input type="time" className={cn(FIELD, "h-10 w-28 px-2")} value={slot.endTime} onChange={e => updateWeeklySlot(index, "endTime", e.target.value)} />
-                          </div>
-                          <Button type="button" variant="ghost" size="icon" aria-label="Xóa lịch" onClick={() => removeWeeklySlot(index)} className="ml-auto h-10 w-10 rounded-full text-zinc-400 hover:bg-rose-50 hover:text-rose-600">
-                            <Trash2 className="h-4 w-4" />
+                          <Button type="button" variant="ghost" size="icon" aria-label="Xóa lịch" onClick={() => removeWeeklySlot(index)} className="h-10 w-10 rounded-full text-[var(--muted)] hover:bg-rose-50 hover:text-rose-600 sm:order-last">
+                            <Trash2 aria-hidden />
                           </Button>
+                          <div className="col-span-2 flex items-center gap-1.5 text-sm text-[var(--muted)] sm:flex-1">
+                            <span>Từ</span>
+                            <Input type="time" aria-label="Giờ bắt đầu" className={cn(FIELD, "h-10 min-w-0 flex-1 px-2")} value={slot.startTime} onChange={e => updateWeeklySlot(index, "startTime", e.target.value)} />
+                            <span>đến</span>
+                            <Input type="time" aria-label="Giờ kết thúc" className={cn(FIELD, "h-10 min-w-0 flex-1 px-2")} value={slot.endTime} onChange={e => updateWeeklySlot(index, "endTime", e.target.value)} />
+                          </div>
                         </div>
                       ))}
                     </div>
                   )}
                 </div>
+              </div>
 
-                <Button type="submit" disabled={isConsultSending} className={cn("group flex h-12 w-full items-center justify-center gap-2 rounded-full text-sm font-semibold", PRIMARY)}>
+              <div className="border-t border-[var(--line)] px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-8">
+                <Button type="submit" disabled={isConsultSending} className={cn(PRIMARY, "h-12 w-full text-base")}>
                   {isConsultSending ? "Đang gửi..." : "Gửi đăng ký nhập học thử"}
-                  {!isConsultSending && <ArrowRight className="h-4 w-4 text-[#FFB547] transition-transform group-hover:translate-x-1" />}
                 </Button>
-              </form>
-            </div>
+              </div>
+            </form>
           </div>
         </div>
       )}
 
       {/* POPUP ĐĂNG NHẬP / ĐĂNG KÝ HỆ THỐNG */}
       {showAuthModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-zinc-950/50 p-4 backdrop-blur-sm" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowAuthModal(false); }}>
-          <div role="dialog" aria-modal="true" aria-label={authMode === "login" ? "Đăng nhập" : "Đăng ký thành viên"} className={cn(MODAL, "my-8 max-w-[420px]")}>
+        <div className={BACKDROP} onMouseDown={(e) => { if (e.target === e.currentTarget) setShowAuthModal(false); }}>
+          <div role="dialog" aria-modal="true" aria-label={authMode === "login" ? "Đăng nhập" : "Đăng ký thành viên"} className={cn(SHEET, "max-w-[26rem]")}>
             <button type="button" aria-label="Đóng" className={CLOSE} onClick={() => setShowAuthModal(false)}>
               <X className="h-5 w-5" />
             </button>
 
-            <div className="space-y-6 px-6 pb-7 pt-9 sm:px-8">
-              <div className="space-y-4 text-center">
-                <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-[#0B1B3A] text-xl font-semibold text-[#FFB547]">A</span>
-                <div className="space-y-1">
-                  <h3 className="text-xl font-semibold tracking-tight text-zinc-900">
-                    {authMode === "login" ? "Đăng nhập học tập" : "Đăng ký thành viên"}
-                  </h3>
-                  <p className="text-sm text-zinc-500">Kết nối vào không gian học tập trực tuyến cá nhân</p>
-                </div>
+            <div className="min-h-0 space-y-5 overflow-y-auto px-6 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-7 sm:px-8">
+              <div>
+                <LogoMark className="h-11 w-11" />
+                <h3 className={`${DISPLAY} mt-4 text-2xl font-bold tracking-tight`}>
+                  {authMode === "login" ? "Đăng nhập học tập" : "Đăng ký thành viên"}
+                </h3>
+                <p className="mt-1 text-sm text-[var(--muted)]">Kết nối vào không gian học tập trực tuyến cá nhân</p>
               </div>
 
               {/* Chuyển giữa đăng nhập và đăng ký */}
-              <div className={SEG} role="group" aria-label="Chế độ">
-                <button type="button" aria-pressed={authMode === "login"} onClick={() => setAuthMode("login")} className={segBtn(authMode === "login")}>
-                  Đăng nhập
-                </button>
-                <button type="button" aria-pressed={authMode === "signup"} onClick={() => setAuthMode("signup")} className={segBtn(authMode === "signup")}>
-                  Đăng ký
-                </button>
+              <div className="flex gap-1 rounded-full bg-[var(--tint)] p-1" role="group" aria-label="Chế độ">
+                {(["login", "signup"] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={authMode === mode}
+                    onClick={() => setAuthMode(mode)}
+                    className={cn(
+                      "h-10 flex-1 rounded-full text-sm font-semibold transition-colors",
+                      FOCUS,
+                      authMode === mode ? "bg-white shadow-sm" : "text-[var(--muted)] hover:text-[var(--ink)]"
+                    )}
+                  >
+                    {mode === "login" ? "Đăng nhập" : "Đăng ký"}
+                  </button>
+                ))}
               </div>
 
               {/* Nút Đăng nhập Google Auth */}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleGoogleSignIn}
-                className={cn("flex h-11 w-full items-center justify-center gap-2 rounded-full text-sm font-semibold", OUTLINE)}
-              >
-                <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden>
+              <Button type="button" variant="outline" onClick={handleGoogleSignIn} className={cn(OUTLINE, "h-11 w-full [&_svg]:size-5")}>
+                <svg viewBox="0 0 24 24" aria-hidden>
                   <path fill="#EA4335" d="M12 5.04c1.66 0 3.2.57 4.38 1.69l3.27-3.27C17.67 1.54 14.98 1 12 1 7.35 1 3.41 3.65 1.5 7.5l3.85 2.99C6.26 7.49 8.91 5.04 12 5.04z"/><path fill="#4285F4" d="M23.49 12.27c0-.81-.07-1.59-.2-2.36H12v4.51h6.46c-.29 1.48-1.14 2.73-2.4 3.58l3.73 2.89c2.18-2.01 3.7-4.99 3.7-8.62z"/><path fill="#FBBC05" d="M5.35 14.51c-.24-.74-.38-1.54-.38-2.37s.14-1.63.38-2.37L1.5 6.78C.54 8.7 0 10.85 0 13s.54 4.3 1.5 6.22l3.85-2.71z"/><path fill="#34A853" d="M12 23c3.24 0 5.97-1.07 7.96-2.92l-3.73-2.89c-1.11.75-2.53 1.19-4.23 1.19-3.09 0-5.74-2.45-6.65-5.45L1.5 16.64C3.41 20.35 7.35 23 12 23z"/>
                 </svg>
                 Đăng nhập bằng Google
               </Button>
 
-              <div className="relative flex items-center">
-                <div className="flex-grow border-t border-zinc-200"></div>
-                <span className="mx-3 text-xs font-medium text-zinc-400">Hoặc dùng tài khoản</span>
-                <div className="flex-grow border-t border-zinc-200"></div>
+              <div className="flex items-center">
+                <div className="flex-grow border-t border-[var(--line)]" />
+                <span className="mx-3 text-xs font-medium text-[var(--muted)]">Hoặc dùng tài khoản</span>
+                <div className="flex-grow border-t border-[var(--line)]" />
               </div>
 
               <form className="space-y-4" onSubmit={handleAuthSubmit}>
                 {/* Ô nhập Họ và tên (chỉ xuất hiện khi chọn Đăng ký) */}
                 {authMode === "signup" && (
                   <div className="space-y-1.5">
-                    <Label className={LABEL}>Họ và tên</Label>
-                    <Input autoComplete="name" placeholder="Nguyễn Văn A" className={FIELD} value={fullName} onChange={e => setFullName(e.target.value)} required />
+                    <Label htmlFor="auth-name" className={LABEL}>Họ và tên</Label>
+                    <Input id="auth-name" autoComplete="name" placeholder="Nguyễn Văn A" className={FIELD} value={fullName} onChange={e => setFullName(e.target.value)} required />
                   </div>
                 )}
 
                 <div className="space-y-1.5">
-                  <Label className={LABEL}>Địa chỉ email</Label>
-                  <Input type="email" autoComplete="email" placeholder="name@example.com" className={FIELD} value={email} onChange={e => setEmail(e.target.value)} required />
+                  <Label htmlFor="auth-email" className={LABEL}>Địa chỉ email</Label>
+                  <Input id="auth-email" type="email" autoComplete="email" placeholder="name@example.com" className={FIELD} value={email} onChange={e => setEmail(e.target.value)} required />
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className={LABEL}>Mật khẩu</Label>
-                  <Input type="password" autoComplete={authMode === "login" ? "current-password" : "new-password"} placeholder="••••••••" className={FIELD} value={password} onChange={e => setPassword(e.target.value)} required />
+                  <Label htmlFor="auth-password" className={LABEL}>Mật khẩu</Label>
+                  <Input id="auth-password" type="password" autoComplete={authMode === "login" ? "current-password" : "new-password"} placeholder="••••••••" className={FIELD} value={password} onChange={e => setPassword(e.target.value)} required />
                 </div>
 
-                <Button type="submit" disabled={isAuthLoading} className={cn("h-11 w-full rounded-full text-sm font-semibold", PRIMARY)}>
+                <Button type="submit" disabled={isAuthLoading} className={cn(PRIMARY, "h-11 w-full")}>
                   {isAuthLoading ? "Đang xử lý..." : authMode === "login" ? "Đăng nhập" : "Đăng ký thành viên"}
                 </Button>
               </form>

@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import type { CSSProperties } from "react";
-import { Plus, ChevronLeft, ChevronRight, Trash2, Check, Clock, Printer } from "lucide-react";
+import { Plus, ChevronLeft, ChevronRight, Trash2, Check, Clock, Printer, CalendarRange, CalendarCheck2, Repeat, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import {
   AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
   AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction,
@@ -16,9 +15,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useApp } from "@/contexts/AppContext";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEvents, useClasses, useClassSchedules, useEnrollments, useStudents, qk, useAttendance } from "@/hooks/useData";
+import { useEvents, useClasses, useClassSchedules, useEnrollments, useStudents, useAttendance } from "@/hooks/useData";
 import { toast } from "sonner";
-import { addDays, startOfWeek, format, isSameDay } from "date-fns";
+import { addDays, addMonths, startOfWeek, format, isSameDay } from "date-fns";
 import { getStoredGoogleCalendarSelection, getStoredGoogleCalendarToken, listGoogleCalendarEvents } from "@/lib/google-calendar";
 import { cn } from "@/lib/utils";
 import { resolveStudentColor } from "@/lib/studentColor";
@@ -27,34 +26,120 @@ import { resolveStudentColor } from "@/lib/studentColor";
 const HOUR_START = 6;     // Bắt đầu từ 06:00
 const HOUR_END = 23;      // Kết thúc 23:00
 const HOUR_HEIGHT = 40;   // Chiều cao mỗi ô giờ
-const SCHEDULE_MAX_HEIGHT = 700;
+const SCHEDULE_MAX_HEIGHT = 740;
 
-/* Design tokens: mực navy #0B1B3A · nền trắng · viền zinc mảnh · chữ xám trung tính.
-   Màu của từng lớp (do người dùng chọn) là điểm nhấn chính: buổi đã có thật là khối màu đặc,
-   buổi theo lịch cố định chưa tạo là khối nhạt viền nét đứt. */
+/* Giao diện cùng phong cách với Dashboard và trang Lớp học: khối trắng bo tròn, nền ô tím nhạt,
+   màu chủ đạo lấy theo màu đã chọn ở Dashboard. Màu của từng lớp vẫn dùng cho các buổi học:
+   buổi đã có thật là khối màu đặc, buổi theo lịch cố định chưa tạo là khối nhạt viền nét đứt. */
 const FONT = "font-['Be_Vietnam_Pro',sans-serif]";
-const FIELD = "h-10 rounded-xl border-zinc-200 bg-white text-sm shadow-none focus-visible:border-[#0B1B3A] focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/10";
-const LABEL = "text-sm font-medium text-zinc-700";
-const DLG = `gap-0 overflow-hidden rounded-2xl border border-zinc-200 bg-white p-0 shadow-xl ${FONT}`;
-const PRIMARY = "h-10 gap-2 rounded-xl bg-[#0B1B3A] px-4 text-sm font-semibold text-white shadow-none hover:bg-[#13285a]";
-const GHOST = "h-10 rounded-xl px-4 text-sm font-medium text-zinc-600 hover:bg-zinc-200/60";
-const SEG = "flex items-center gap-0.5 rounded-full bg-zinc-100 p-1";
+const DISPLAY = "font-['Bricolage_Grotesque',sans-serif]";
+const INK_BG = "bg-[color:rgb(var(--d-ink))]";
+const RING = "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.25)]";
+const FIELD =
+  "h-11 rounded-xl border-0 bg-[#F4F5FC] text-sm font-medium shadow-none focus:ring-4 focus:ring-[color:rgb(var(--d-ink)/0.18)] focus:ring-offset-0 focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.18)] focus-visible:ring-offset-0";
+const AREA =
+  "rounded-xl border-0 bg-[#F4F5FC] text-sm shadow-none focus-visible:ring-4 focus-visible:ring-[color:rgb(var(--d-ink)/0.18)] focus-visible:ring-offset-0";
+const LABEL = "text-xs font-bold text-slate-600";
+const CARD = "space-y-4 rounded-[22px] bg-white p-4";
+const PRIMARY = `h-11 gap-2 rounded-xl ${INK_BG} px-5 text-sm font-bold text-white shadow-none hover:bg-[color:rgb(var(--d-ink-hover))]`;
+const GHOST = "h-11 rounded-xl px-4 text-sm font-bold text-slate-600 hover:bg-[#F4F5FC] hover:text-slate-900";
+const NAV_BTN = "h-10 w-10 shrink-0 rounded-full bg-[#F4F5FC] text-slate-600 hover:bg-[color:rgb(var(--d-tint))] hover:text-slate-900";
+const SEG = "flex items-center gap-1 rounded-full bg-[#F4F5FC] p-1";
+const DLG = `flex max-h-[92vh] w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden rounded-[28px] border-0 bg-[#ECEEF8] p-0 text-[#1C1B33] shadow-2xl sm:rounded-[28px] ${FONT}`;
+// Nút đóng (X) nằm trên nền màu đậm nên đổi sang trắng
+const DLG_CLOSE =
+  "[&>button]:right-6 [&>button]:top-6 [&>button]:grid [&>button]:h-8 [&>button]:w-8 [&>button]:place-items-center [&>button]:rounded-full [&>button]:bg-white/15 [&>button]:text-white [&>button]:opacity-100 [&>button:hover]:bg-white/25";
+const DLG_HEAD = "m-2 shrink-0 space-y-0 rounded-[22px] p-4 pr-14 text-left text-white sm:m-3 sm:p-5 sm:pr-16";
+const DLG_BODY = "min-h-0 flex-1 space-y-3 overflow-y-auto px-2 pb-3 sm:px-3";
+const DLG_FOOT = "flex shrink-0 flex-row items-center gap-2 bg-white px-4 py-3 sm:space-x-0 sm:px-5";
+const HERO_BG: CSSProperties = { background: "linear-gradient(125deg, rgb(var(--d-ink-hover)), rgb(var(--d-ink)))" };
 const GOOGLE_COLOR = "#4F46E5";
 
-// Chọn chữ navy hay trắng để luôn đọc rõ trên màu nền
+const PAGE_CSS = `@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&display=swap');`;
+
+// Hai giá trị này phải trùng với trang Dashboard (sửa DEFAULT_BRAND ở đó thì sửa cả ở đây)
+const DEFAULT_BRAND = "#5B4BDB";
+const BRAND_STORAGE_KEY = "dashboard-brand-color";
+const hexToHsl = (hex: string): [number, number, number] => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim());
+  if (!m) return [213, 94, 78];
+  const n = parseInt(m[1], 16);
+  const r = ((n >> 16) & 255) / 255;
+  const g = ((n >> 8) & 255) / 255;
+  const b = (n & 255) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  let h = 0;
+  let s = 0;
+  if (d !== 0) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  return [Math.round(h), Math.round(s * 100), Math.round(l * 100)];
+};
+
+const hslToHex = (h: number, s: number, l: number) => {
+  const S = s / 100;
+  const L = l / 100;
+  const a = S * Math.min(L, 1 - L);
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    return L - a * Math.max(-1, Math.min(k - 3, Math.min(9 - k, 1)));
+  };
+  const hex = (x: number) => Math.round(x * 255).toString(16).padStart(2, "0");
+  return `#${hex(f(0))}${hex(f(8))}${hex(f(4))}`;
+};
+
+// Đọc màu chủ đạo đã chọn ở Dashboard rồi tạo các biến màu (cùng công thức với Dashboard).
+// Popup được vẽ ở ngoài trang nên phải tự đặt biến màu cho mình.
+const readBrandVars = (): CSSProperties => {
+  let hex = DEFAULT_BRAND;
+  try {
+    const v = JSON.parse(window.localStorage.getItem(BRAND_STORAGE_KEY) || "null");
+    if (v && v.d === DEFAULT_BRAND && /^#[0-9a-f]{6}$/i.test(v.c)) hex = v.c;
+  } catch {
+    /* trình duyệt chặn lưu trữ: dùng màu mặc định */
+  }
+  const [h, s0, l0] = hexToHsl(hex);
+  const neutral = s0 < 8;
+  const sat = neutral ? s0 : Math.min(90, Math.max(58, s0));
+  const rgb = (s: number, l: number) => {
+    const n = parseInt(hslToHex(h, s, l).slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  // Đậm bớt màu nếu quá sáng để chữ trắng luôn đọc rõ (độ tương phản tối thiểu 4.8)
+  const contrast = (c: number[]) => {
+    const [r, g, b] = c.map((x) => {
+      const v = x / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+  };
+  let ink = Math.min(48, Math.max(28, l0));
+  while (ink > 14 && contrast(rgb(sat, ink)) < 4.8) ink -= 1;
+  return {
+    "--d-ink": rgb(sat, ink).join(" "),
+    "--d-ink-hover": rgb(sat, Math.max(12, ink - 7)).join(" "),
+    "--d-tint": rgb(neutral ? s0 : 62, 96).join(" "),
+  } as CSSProperties;
+};
+
+
+// Chọn chữ tối hay trắng để luôn đọc rõ trên màu nền
 const inkOn = (c: string) => {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(c).trim());
   if (!m) return "#ffffff";
   const n = parseInt(m[1], 16);
   const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-  return lum > 170 ? "#0B1B3A" : "#ffffff";
+  return lum > 170 ? "#1C1B33" : "#ffffff";
 };
-// Ô màu đặc, có quầng sáng cùng màu để nổi bật
-const solid = (c: string): CSSProperties => ({
-  background: c,
-  color: inkOn(c),
-  boxShadow: `0 8px 18px -8px ${c}`,
-});
+const solid = (c: string): CSSProperties => ({ background: c, color: inkOn(c) });
 // Phủ một lớp màu nhạt lên nền trắng, và chữ đậm cùng tông
 const wash = (c: string, pct: number) => `color-mix(in srgb, ${c} ${pct}%, white)`;
 const deep = (c: string) => `color-mix(in srgb, ${c} 62%, black)`;
@@ -95,7 +180,9 @@ function layoutColumns<T extends { start_time: string; end_time: string }>(event
 /* ---------------- DIALOG THÊM SỰ KIỆN ---------------- */
 // Đặt ngoài component Schedule để dữ liệu đang gõ không bị mất khi trang tải lại dữ liệu nền
 function EventDialog({ open, onOpenChange, date, classes, defaultHour }: any) {
-  const { t, user } = useApp();
+  const { t, user, lang } = useApp();
+  const vi = lang === "vi";
+  const brandVars = useMemo(readBrandVars, [open]);
   const qc = useQueryClient();
   const [addToFixed, setAddToFixed] = useState(false);
   const [classId, setClassId] = useState("");
@@ -108,7 +195,7 @@ function EventDialog({ open, onOpenChange, date, classes, defaultHour }: any) {
     if (date) setD(format(date, "yyyy-MM-dd"));
     if (typeof defaultHour === "number") {
       const h = String(defaultHour).padStart(2, "0");
-      const h2 = String(defaultHour + 1).padStart(2, "0");
+      const h2 = String(Math.min(defaultHour + 1, 23)).padStart(2, "0"); // tránh ra giờ 24:30
       setStart(`${h}:00`);
       setEnd(`${h2}:30`);
     }
@@ -146,32 +233,37 @@ function EventDialog({ open, onOpenChange, date, classes, defaultHour }: any) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn(DLG, "sm:max-w-md")}>
-        <DialogHeader className="border-b border-zinc-100 px-6 py-5 text-left">
-          <DialogTitle className="text-lg font-semibold text-zinc-900">{t.addEvent}</DialogTitle>
+      <DialogContent className={cn(DLG, DLG_CLOSE, "max-w-lg sm:max-w-lg")} style={brandVars}>
+        <DialogHeader className={DLG_HEAD} style={HERO_BG}>
+          <DialogTitle className={cn(DISPLAY, "text-xl font-extrabold text-white sm:text-2xl")}>{t.addEvent}</DialogTitle>
+          <DialogDescription className="mt-1 text-sm text-white/80">
+            {vi ? "Thêm một buổi học mới vào lịch dạy." : "Add a new teaching session to your calendar."}
+          </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 px-6 py-5">
-          <div className="space-y-1.5">
-            <Label className={LABEL}>{t.class}</Label>
-            <Select value={classId} onValueChange={setClassId}>
-              <SelectTrigger className={FIELD}><SelectValue placeholder={t.class} /></SelectTrigger>
-              <SelectContent className="rounded-xl">
-                {classes.map((c: any) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
+        <div className={DLG_BODY}>
+          <div className={CARD}>
+            <div className="space-y-1.5">
+              <Label className={LABEL}>{t.class}</Label>
+              <Select value={classId} onValueChange={setClassId}>
+                <SelectTrigger className={FIELD}><SelectValue placeholder={t.class} /></SelectTrigger>
+                <SelectContent className="rounded-2xl">
+                  {classes.map((c: any) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <div className="col-span-2 space-y-1.5 sm:col-span-1"><Label className={LABEL}>{t.date}</Label><Input type="date" className={cn(FIELD, "px-2")} value={d} onChange={(e) => setD(e.target.value)} /></div>
+              <div className="space-y-1.5"><Label className={LABEL}>{vi ? "Bắt đầu" : "Start"}</Label><Input type="time" className={cn(FIELD, "px-2")} value={start} onChange={(e) => setStart(e.target.value)} /></div>
+              <div className="space-y-1.5"><Label className={LABEL}>{vi ? "Kết thúc" : "End"}</Label><Input type="time" className={cn(FIELD, "px-2")} value={end} onChange={(e) => setEnd(e.target.value)} /></div>
+            </div>
+            <div className="flex items-center gap-2.5 rounded-2xl bg-[#FFE7A3] px-4 py-3 text-[#4A3500]">
+              <Checkbox id="fixed-schedule" checked={addToFixed} onCheckedChange={(v) => setAddToFixed(!!v)} className="rounded-md bg-white" />
+              <Label htmlFor="fixed-schedule" className="cursor-pointer text-sm font-bold">{vi ? "Thêm vào lịch cố định hàng tuần" : "Also repeat every week"}</Label>
+            </div>
+            <div className="space-y-1.5"><Label className={LABEL}>{t.notes}</Label><Textarea className={AREA} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
           </div>
-          <div className="flex items-center gap-2.5">
-            <Checkbox id="fixed-schedule" checked={addToFixed} onCheckedChange={(v) => setAddToFixed(!!v)} className="rounded-md" />
-            <Label htmlFor="fixed-schedule" className="cursor-pointer text-sm font-medium text-zinc-700">Thêm vào lịch cố định hàng tuần</Label>
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            <div className="space-y-1.5"><Label className={LABEL}>{t.startDate}</Label><Input type="date" className={cn(FIELD, "px-2")} value={d} onChange={(e) => setD(e.target.value)} /></div>
-            <div className="space-y-1.5"><Label className={LABEL}>Bắt đầu</Label><Input type="time" className={cn(FIELD, "px-2")} value={start} onChange={(e) => setStart(e.target.value)} /></div>
-            <div className="space-y-1.5"><Label className={LABEL}>Kết thúc</Label><Input type="time" className={cn(FIELD, "px-2")} value={end} onChange={(e) => setEnd(e.target.value)} /></div>
-          </div>
-          <div className="space-y-1.5"><Label className={LABEL}>{t.notes}</Label><Textarea className="rounded-xl border-zinc-200 text-sm shadow-none" value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
         </div>
-        <DialogFooter className="gap-2 border-t border-zinc-100 bg-zinc-50 px-6 py-4">
+        <DialogFooter className={cn(DLG_FOOT, "justify-end")}>
           <Button variant="ghost" className={GHOST} onClick={() => onOpenChange(false)}>{t.cancel}</Button>
           <Button className={PRIMARY} onClick={submit}>{t.save}</Button>
         </DialogFooter>
@@ -182,7 +274,9 @@ function EventDialog({ open, onOpenChange, date, classes, defaultHour }: any) {
 
 /* ---------------- DIALOG ĐIỂM DANH ---------------- */
 function AttendanceDialog({ open, onOpenChange, event, students, enrollments, classes, onDelete }: any) {
-  const { t, user } = useApp();
+  const { t, user, lang } = useApp();
+  const vi = lang === "vi";
+  const brandVars = useMemo(readBrandVars, [open]);
   const qc = useQueryClient();
   const att = useAttendance(event?.id);
   const [rows, setRows] = useState<Record<string, { present: boolean; note: string }>>({});
@@ -273,60 +367,74 @@ function AttendanceDialog({ open, onOpenChange, event, students, enrollments, cl
     onOpenChange(false);
   };
 
+  const presentCount = enrolled.filter((s: any) => rows[s.id]?.present ?? true).length;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn(DLG, "max-h-[90vh] sm:max-w-lg")}>
-        <div className="h-2 shrink-0" style={{ background: clsColor }} />
-        <div className="flex max-h-[calc(90vh-8px)] flex-col">
-          <DialogHeader className="border-b border-zinc-100 px-6 py-5 text-left">
-            <DialogTitle className="text-lg font-semibold text-zinc-900">{cls?.name || event?.title}</DialogTitle>
-          </DialogHeader>
-          <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
-            <div className="grid grid-cols-3 gap-2">
-              <div className="space-y-1.5"><Label className={LABEL}>{t.date}</Label><Input type="date" className={cn(FIELD, "px-2")} value={evDate} onChange={(e) => setEvDate(e.target.value)} /></div>
-              <div className="space-y-1.5"><Label className={LABEL}>{t.startDate}</Label><Input type="time" className={cn(FIELD, "px-2")} value={start} onChange={(e) => setStart(e.target.value)} /></div>
-              <div className="space-y-1.5"><Label className={LABEL}>{t.endDate}</Label><Input type="time" className={cn(FIELD, "px-2")} value={end} onChange={(e) => setEnd(e.target.value)} /></div>
+      <DialogContent className={cn(DLG, DLG_CLOSE, "max-w-lg sm:max-w-lg")} style={brandVars}>
+        <DialogHeader className={DLG_HEAD} style={HERO_BG}>
+          <div className="flex items-center gap-3.5">
+            <div className="grid h-14 w-14 shrink-0 place-items-center rounded-[20px] ring-2 ring-white/70" style={solid(clsColor)}>
+              <CalendarCheck2 className="h-6 w-6" />
             </div>
-            <div className="space-y-2.5">
-              <h3 className="text-sm font-semibold text-zinc-900">Danh sách điểm danh</h3>
-              {enrolled.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-zinc-300 py-6 text-center text-sm text-zinc-500">{t.nothingHere}</div>
-              ) : enrolled.map((s: any) => {
-                const sc = String(resolveStudentColor(s.color, s.id));
-                return (
-                  <div key={s.id} className="space-y-2 rounded-xl border p-3" style={{ borderColor: wash(sc, 40), background: wash(sc, 5) }}>
-                    <label className="flex cursor-pointer items-center gap-3 text-sm font-semibold text-zinc-900">
-                      <Checkbox
-                        className="rounded-md"
-                        checked={rows[s.id]?.present ?? true}
-                        onCheckedChange={(v) => setRows({ ...rows, [s.id]: { ...rows[s.id], present: !!v } })}
-                      />
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-semibold" style={solid(sc)}>
-                        {(s.name || "?").charAt(0).toUpperCase()}
-                      </span>
-                      {s.name}
-                    </label>
-                    <Textarea
-                      placeholder={t.homework}
-                      className="rounded-xl border-zinc-200 bg-white text-sm shadow-none"
-                      value={rows[s.id]?.note || ""}
-                      onChange={(e) => setRows({ ...rows, [s.id]: { ...rows[s.id], note: e.target.value } })}
-                    />
-                  </div>
-                );
-              })}
+            <div className="min-w-0">
+              <DialogTitle className={cn(DISPLAY, "break-words text-xl font-extrabold leading-tight text-white")}>{cls?.name || event?.title}</DialogTitle>
+              <DialogDescription className="mt-1 text-sm text-white/80">{vi ? "Điểm danh buổi học" : "Session attendance"}</DialogDescription>
             </div>
           </div>
-          <DialogFooter className="flex flex-row items-center justify-between gap-2 border-t border-zinc-100 bg-zinc-50 px-6 py-4 sm:justify-between">
-            <Button variant="ghost" className="h-10 gap-2 rounded-xl px-3 text-sm font-medium text-rose-600 hover:bg-rose-50 hover:text-rose-700" onClick={() => { onOpenChange(false); onDelete(event); }}>
-              <Trash2 className="h-4 w-4" /> {t.delete}
-            </Button>
-            <div className="flex gap-2">
-              <Button variant="ghost" className={GHOST} onClick={() => onOpenChange(false)}>{t.cancel}</Button>
-              <Button className={PRIMARY} onClick={save}><Check className="h-4 w-4 text-[#FFB547]" /> {t.save}</Button>
+        </DialogHeader>
+        <div className={DLG_BODY}>
+          <div className={cn(CARD, "grid grid-cols-2 gap-2 space-y-0 sm:grid-cols-3")}>
+            <div className="col-span-2 space-y-1.5 sm:col-span-1"><Label className={LABEL}>{t.date}</Label><Input type="date" className={cn(FIELD, "px-2")} value={evDate} onChange={(e) => setEvDate(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label className={LABEL}>{vi ? "Bắt đầu" : "Start"}</Label><Input type="time" className={cn(FIELD, "px-2")} value={start} onChange={(e) => setStart(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label className={LABEL}>{vi ? "Kết thúc" : "End"}</Label><Input type="time" className={cn(FIELD, "px-2")} value={end} onChange={(e) => setEnd(e.target.value)} /></div>
+          </div>
+          <div className={cn(CARD, "space-y-2.5")}>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className={cn(DISPLAY, "text-base font-extrabold")}>{vi ? "Danh sách điểm danh" : "Students"}</h3>
+              {enrolled.length > 0 && (
+                <span className="rounded-full bg-[#CFF7E2] px-3 py-1 text-xs font-extrabold tabular-nums text-[#0B4A30]">
+                  {presentCount}/{enrolled.length} {vi ? "có mặt" : "present"}
+                </span>
+              )}
             </div>
-          </DialogFooter>
+            {enrolled.length === 0 ? (
+              <div className="rounded-2xl bg-[#F4F5FC] py-6 text-center text-sm text-slate-500">{t.nothingHere}</div>
+            ) : enrolled.map((s: any) => {
+              const sc = String(resolveStudentColor(s.color, s.id));
+              return (
+                <div key={s.id} className="space-y-2 rounded-2xl bg-[#F4F5FC] p-3">
+                  <label className="flex cursor-pointer items-center gap-3 text-sm font-bold">
+                    <Checkbox
+                      className="rounded-md bg-white"
+                      checked={rows[s.id]?.present ?? true}
+                      onCheckedChange={(v) => setRows({ ...rows, [s.id]: { ...rows[s.id], present: !!v } })}
+                    />
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-extrabold" style={solid(sc)}>
+                      {(s.name || "?").charAt(0).toUpperCase()}
+                    </span>
+                    {s.name}
+                  </label>
+                  <Textarea
+                    placeholder={t.homework}
+                    className={cn(AREA, "bg-white")}
+                    value={rows[s.id]?.note || ""}
+                    onChange={(e) => setRows({ ...rows, [s.id]: { ...rows[s.id], note: e.target.value } })}
+                  />
+                </div>
+              );
+            })}
+          </div>
         </div>
+        <DialogFooter className={cn(DLG_FOOT, "justify-between sm:justify-between")}>
+          <Button variant="ghost" className="h-11 gap-2 rounded-xl px-3 text-sm font-bold text-rose-600 hover:bg-rose-50 hover:text-rose-700" onClick={() => { onOpenChange(false); onDelete(event); }}>
+            <Trash2 className="h-4 w-4" /> {t.delete}
+          </Button>
+          <div className="flex gap-2">
+            <Button variant="ghost" className={GHOST} onClick={() => onOpenChange(false)}>{t.cancel}</Button>
+            <Button className={PRIMARY} onClick={save}><Check className="h-4 w-4" /> {t.save}</Button>
+          </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -344,6 +452,7 @@ export default function Schedule() {
   const [googleCalendarBusy, setGoogleCalendarBusy] = useState(false);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const [brandVars] = useState(readBrandVars);
 
   useEffect(() => { document.title = `${t.schedule} — ${t.appName}`; }, [t]);
 
@@ -354,8 +463,12 @@ export default function Schedule() {
   }, [view]);
 
   const weekStart = startOfWeek(anchor, { weekStartsOn: 1 });
-  const days = Array.from({ length: view === "week" ? 7 : 35 }, (_, i) =>
-    addDays(view === "week" ? weekStart : startOfWeek(new Date(anchor.getFullYear(), anchor.getMonth(), 1), { weekStartsOn: 1 }), i)
+  const monthStart = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+  // Số ô của lịch tháng: tháng trải qua 6 tuần cần 42 ô, nếu không sẽ mất những ngày cuối tháng
+  const daysInMonth = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0).getDate();
+  const monthCells = Math.max(35, Math.ceil((((monthStart.getDay() + 6) % 7) + daysInMonth) / 7) * 7);
+  const days = Array.from({ length: view === "week" ? 7 : monthCells }, (_, i) =>
+    addDays(view === "week" ? weekStart : startOfWeek(monthStart, { weekStartsOn: 1 }), i)
   );
 
   const fromISO = format(days[0], "yyyy-MM-dd");
@@ -482,6 +595,12 @@ export default function Schedule() {
     iframe.style.border = "0";
     document.body.appendChild(iframe);
 
+    // Bản in nằm trong khung riêng nên phải chép cả biến màu chủ đạo và tiêu đề sang
+    const printVars = Object.entries(brandVars).map(([k, v]) => `${k}:${v}`).join(";");
+    const printRange = view === "week"
+      ? `Tuần: ${format(days[0], "dd/MM/yyyy")} - ${format(days[6], "dd/MM/yyyy")}`
+      : `Tháng ${format(anchor, "MM/yyyy")}`;
+
     const doc = iframe.contentWindow?.document;
     if (doc) {
       // 2. Lấy toàn bộ các thẻ <style> và CSS Tailwind của ứng dụng
@@ -505,15 +624,17 @@ export default function Schedule() {
               .print-hide { display: none !important; }
               .sticky { position: static !important; }
               .overflow-y-auto, .overflow-x-auto { overflow: visible !important; max-height: none !important; }
-              [data-event] { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+              .print-area, .print-area * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+              .print-area { zoom: 0.9; } /* để cả bảng giờ vừa một trang A4 ngang */
               @page { size: A4 landscape; margin: 5mm; }
             </style>
           </head>
           <body class="bg-white">
-            <div class="text-center mb-4">
-              <h2 class="text-lg font-black uppercase tracking-wide text-slate-900">THỜI KHÓA BIỂU GIẢNG DẠY</h2>
-            </div>
-            <div class="print-area">
+            <div class="print-area" style="${printVars}">
+              <div class="text-center mb-2">
+                <h2 class="text-base font-black uppercase tracking-wide text-slate-900">THỜI KHÓA BIỂU GIẢNG DẠY</h2>
+                <p class="text-[11px] font-bold text-slate-600">${printRange}</p>
+              </div>
               ${printArea.innerHTML}
             </div>
           </body>
@@ -546,7 +667,6 @@ export default function Schedule() {
       .filter((e: any) => e.event_date === format(d, "yyyy-MM-dd"))
       .sort((a: any, b: any) => a.start_time.localeCompare(b.start_time));
 
-  /* ---------------- GIAO DIỆN ---------------- */
   const vi = lang === "vi";
   const colorOfEvent = (ev: any, cls: any) => (ev.source === "google" ? GOOGLE_COLOR : String(resolveStudentColor(cls?.color, cls?.id ?? ev.class_id ?? "")));
   const openEvent = (ev: any) => {
@@ -562,9 +682,29 @@ export default function Schedule() {
     }
   };
 
+  // Chuyển tuần / tháng
+  const shift = (dir: 1 | -1) => setAnchor(view === "week" ? addDays(anchor, 7 * dir) : addMonths(anchor, dir));
+  const periodLabel = view === "week"
+    ? `${format(days[0], "dd/MM")} – ${format(days[6], "dd/MM/yyyy")}`
+    : vi ? `Tháng ${format(anchor, "M/yyyy")}` : format(anchor, "MMMM yyyy");
+
+  // Số liệu của tuần / tháng đang xem (lịch tháng không tính các ngày thuộc tháng khác)
+  const statEvents = view === "week"
+    ? visibleEvents
+    : visibleEvents.filter((e: any) => String(e.event_date).startsWith(format(anchor, "yyyy-MM")));
+  const virtualCount = statEvents.filter((e: any) => e.virtual).length;
+  const hoursTotal = statEvents.reduce((sum: number, e: any) => sum + Math.max(0, toMinutes(e.end_time) - toMinutes(e.start_time)), 0) / 60;
+  const stats = [
+    { label: view === "week" ? (vi ? "Ca trong tuần" : "Sessions this week") : (vi ? "Ca trong tháng" : "Sessions this month"), value: statEvents.length, icon: CalendarRange, card: "bg-white", tile: "bg-blue-50 text-blue-700" },
+    { label: vi ? "Giờ dạy" : "Teaching hours", value: Math.round(hoursTotal * 10) / 10, icon: Timer, card: "bg-white", tile: "bg-amber-50 text-amber-700" },
+    { label: vi ? "Đã tạo buổi" : "Created sessions", value: statEvents.length - virtualCount, icon: CalendarCheck2, card: "bg-[#CFF7E2] text-[#0B4A30]", tile: "bg-white text-emerald-700" },
+    { label: vi ? "Theo lịch cố định" : "From weekly slots", value: virtualCount, icon: Repeat, card: "bg-white", tile: "bg-violet-50 text-violet-700" },
+  ];
+  const dateLabel = new Date().toLocaleDateString(vi ? "vi-VN" : "en-US", { weekday: "long", day: "numeric", month: "long" });
+
   return (
-    <div className={cn("mx-auto max-w-7xl space-y-5 pb-12", FONT)}>
-      <style>{`@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap');`}</style>
+    <div className={cn("mx-auto w-full max-w-[1600px] space-y-[18px] pb-16 text-[#1C1B33]", FONT)} style={brandVars}>
+      <style>{PAGE_CSS}</style>
 
       {/* CSS CHUYÊN DỤNG CHO IN BẢNG THỜI KHÓA BIỂU A4 LANDSCAPE */}
       <style>{`
@@ -623,60 +763,44 @@ export default function Schedule() {
 `}</style>
 
       {/* TIÊU ĐỀ */}
-      <section className="print-hide flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 sm:text-3xl">{t.schedule}</h1>
-          <p className="text-sm text-zinc-500">
+      <header className="print-hide flex flex-wrap items-end justify-between gap-4 px-1 pt-3.5">
+        <div className="min-w-0">
+          <div className="text-xs text-[#6C6B88]">
+            {vi ? "Lịch giảng dạy" : "Teaching calendar"} <span aria-hidden className="text-slate-300">/</span> {dateLabel}
+          </div>
+          <h1 className={cn(DISPLAY, "text-[clamp(30px,4vw,52px)] font-extrabold leading-[1.15] tracking-[-0.025em]")}>{t.schedule}</h1>
+          <p className="text-sm text-[#5D5C78]">
             {vi ? "Quản lý lịch dạy, ca học và điểm danh học sinh." : "Manage your weekly teaching sessions and attendance."}
           </p>
         </div>
-        <Button onClick={() => setEventDialog({ open: true, date: new Date() })} className={cn(PRIMARY, "shrink-0 self-start sm:self-auto")}>
-          <Plus className="h-4 w-4 text-[#FFB547]" strokeWidth={2.5} /> {t.addEvent}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={handlePrint} variant="ghost" className="h-11 gap-2 rounded-xl bg-white px-4 text-sm font-bold text-slate-700 hover:bg-white/70 hover:text-slate-900">
+            <Printer className="h-4 w-4" /> {vi ? "In lịch dạy" : "Print"}
+          </Button>
+          <Button onClick={() => setEventDialog({ open: true, date: new Date() })} className={PRIMARY}>
+            <Plus className="h-4 w-4" strokeWidth={2.5} /> {t.addEvent}
+          </Button>
+        </div>
+      </header>
+
+      {/* SỐ LIỆU */}
+      <section className="print-hide grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {stats.map(({ label, value, icon: Icon, card, tile }) => (
+          <div key={label} className={cn("flex min-w-0 items-center gap-3 rounded-[24px] p-4", card)}>
+            <span className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-[18px]", tile)}>
+              <Icon className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs font-bold leading-snug opacity-70">{label}</div>
+              <div className={cn(DISPLAY, "text-3xl font-extrabold leading-tight tabular-nums")}>{value}</div>
+            </div>
+          </div>
+        ))}
       </section>
 
-      {/* TOOLBAR */}
-      <div className="print-hide flex flex-wrap items-center gap-3">
-        <div className={SEG}>
-          <Button variant="ghost" size="icon" aria-label="Trước" className="h-8 w-8 rounded-full text-zinc-600 hover:bg-white" onClick={() => setAnchor(addDays(anchor, view === "week" ? -7 : -30))}>
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <span className="min-w-[96px] px-2 text-center text-sm font-semibold text-zinc-900">{format(anchor, "MMM yyyy")}</span>
-          <Button variant="ghost" size="icon" aria-label="Sau" className="h-8 w-8 rounded-full text-zinc-600 hover:bg-white" onClick={() => setAnchor(addDays(anchor, view === "week" ? 7 : 30))}>
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-
-        <div className={SEG}>
-          {(["week", "month"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              aria-pressed={view === v}
-              onClick={() => setView(v)}
-              className={cn(
-                "h-8 rounded-full px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1B3A]/30",
-                view === v ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-900"
-              )}
-            >
-              {v === "week" ? t.weekView : t.monthView}
-            </button>
-          ))}
-        </div>
-
-        <div className="hidden items-center gap-3 rounded-full bg-white/80 px-3 py-1.5 text-xs text-zinc-500 md:flex">
-          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-zinc-800" /> Đã tạo buổi</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm border border-dashed border-zinc-500" /> Theo lịch cố định</span>
-        </div>
-
-        <Button onClick={handlePrint} variant="outline" className="ml-auto h-10 gap-2 rounded-xl border-zinc-200 bg-white px-4 text-sm font-medium text-zinc-700 shadow-none hover:bg-zinc-50">
-          <Printer className="h-4 w-4" /> In lịch dạy
-        </Button>
-      </div>
-
       {googleCalendarBusy && (
-        <div className="print-hide flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-sm font-medium text-zinc-600">
-          <Clock className="h-4 w-4 animate-spin" /> Đang đồng bộ từ Google Calendar...
+        <div className="print-hide flex items-center gap-2 rounded-full bg-white px-4 py-3 text-sm font-bold text-slate-600">
+          <Clock className="h-4 w-4 animate-spin" /> {vi ? "Đang đồng bộ từ Google Calendar..." : "Syncing Google Calendar..."}
         </div>
       )}
 
@@ -688,173 +812,216 @@ export default function Schedule() {
         </p>
       </div>
 
-      {/* WEEK VIEW */}
-      {view === "week" ? (
-        <Card className="print-area gap-0 overflow-hidden rounded-2xl border border-zinc-200 bg-white p-0 shadow-none print:overflow-visible">
-          <div className="overflow-x-auto print:overflow-visible">
-            <div className="min-w-[900px] print:min-w-full">
-
-              {/* Header Thứ / Ngày - Loại bỏ sticky khi in */}
-              <div className="sticky top-0 z-20 grid border-b border-zinc-200 bg-zinc-50 print:static" style={{ gridTemplateColumns: "60px repeat(7, minmax(0, 1fr))" }}>
-                <div className="border-r border-zinc-200 p-2 text-right text-xs font-medium text-zinc-400">Giờ</div>
-                {weekDays.map((d, i) => {
-                  const isToday = isSameDay(d, new Date());
-                  return (
-                    <div key={i} className="border-r border-zinc-200 p-2 text-center last:border-r-0">
-                      <div className="text-xs font-medium text-zinc-500">{t.daysLong[d.getDay()]}</div>
-                      <div className={cn("mx-auto mt-1 inline-block rounded-full px-2.5 py-0.5 text-sm font-semibold tabular-nums", isToday ? "bg-[#0B1B3A] text-white" : "text-zinc-800")}>
-                        {format(d, "dd/MM")}
-                      </div>
-                    </div>
-                  );
-                })}
+      {/* KHUNG LỊCH */}
+      <section className="rounded-[28px] bg-white p-3 sm:p-[22px] print:p-0">
+        <div className="print-hide mb-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[color:rgb(var(--d-tint))] text-[color:rgb(var(--d-ink))]">
+                <CalendarRange className="h-5 w-5" />
               </div>
+              <h2 className={cn(DISPLAY, "text-xl font-extrabold leading-tight tracking-tight tabular-nums")}>{periodLabel}</h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="ghost" size="icon" aria-label={vi ? "Trước" : "Previous"} className={NAV_BTN} onClick={() => shift(-1)}>
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <Button variant="ghost" className="h-10 rounded-full bg-[#F4F5FC] px-4 text-sm font-bold text-slate-700 hover:bg-[color:rgb(var(--d-tint))]" onClick={() => setAnchor(new Date())}>
+                {vi ? "Hôm nay" : "Today"}
+              </Button>
+              <Button variant="ghost" size="icon" aria-label={vi ? "Sau" : "Next"} className={NAV_BTN} onClick={() => shift(1)}>
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+              <div className={SEG}>
+                {(["week", "month"] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={view === v}
+                    onClick={() => setView(v)}
+                    className={cn(
+                      "h-8 rounded-full px-4 text-sm font-bold transition-colors",
+                      RING,
+                      view === v ? `${INK_BG} text-white` : "text-slate-500 hover:bg-white hover:text-slate-900"
+                    )}
+                  >
+                    {v === "week" ? t.weekView : t.monthView}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-4 text-xs font-semibold text-slate-500">
+            <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-slate-700" /> {vi ? "Đã tạo buổi" : "Created"}</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded border border-dashed border-slate-500" /> {vi ? "Theo lịch cố định" : "Weekly slot"}</span>
+          </div>
+        </div>
 
-              {/* Thân bảng giờ và các lớp học */}
-              <div ref={scrollContainerRef} className="print-scroll-container overflow-y-auto" style={{ maxHeight: SCHEDULE_MAX_HEIGHT }}>
-                <div className="relative grid" style={{ gridTemplateColumns: "60px repeat(7, minmax(0, 1fr))" }}>
-                  <div className="border-r border-zinc-200 bg-zinc-50/60" style={{ height: totalH }}>
-                    {hours.map((h) => (
-                      <div key={h} style={{ height: HOUR_HEIGHT }} className="border-b border-zinc-100 pr-2 pt-1 text-right text-xs tabular-nums text-zinc-400">
-                        {String(h).padStart(2, "0")}:00
-                      </div>
-                    ))}
-                  </div>
-                  {weekDays.map((d, di) => {
-                    const evs = eventsForDay(d);
-                    const laid = layoutColumns(evs as any);
+        {view === "week" ? (
+          <div className="print-area">
+            <div className="overflow-x-auto print:overflow-visible">
+              <div className="min-w-[900px] print:min-w-full">
+
+                {/* Header Thứ / Ngày */}
+                <div className="sticky top-0 z-20 grid bg-white pb-1 print:static" style={{ gridTemplateColumns: "60px repeat(7, minmax(0, 1fr))" }}>
+                  <div className="self-end pb-2 pr-2 text-right text-xs font-bold text-slate-400">{vi ? "Giờ" : "Time"}</div>
+                  {weekDays.map((d, i) => {
                     const isToday = isSameDay(d, new Date());
                     return (
-                      <div
-                        key={di}
-                        className={cn("group relative cursor-pointer border-r border-zinc-200 last:border-r-0", isToday && "bg-zinc-50")}
-                        style={{ height: totalH }}
-                        onClick={(e) => {
-                          if ((e.target as HTMLElement).closest("[data-event]")) return;
-                          const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
-                          const y = e.clientY - rect.top;
-                          const hour = Math.max(HOUR_START, Math.min(HOUR_END, Math.floor(y / HOUR_HEIGHT)));
-                          setEventDialog({ open: true, date: d, event: { _newHour: hour } });
-                        }}
-                      >
-                        {hours.map((h) => (
-                          <div key={h} className="border-b border-zinc-100" style={{ height: HOUR_HEIGHT }} />
-                        ))}
-                        {laid.map(({ ev, col, cols }: any) => {
-                          const cls = classOf(ev.class_id);
-                          const isGoogleEvent = ev.source === "google";
-                          const color = colorOfEvent(ev, cls);
-                          const startMin = toMinutes(ev.start_time) - HOUR_START * 60;
-                          const endMin = toMinutes(ev.end_time) - HOUR_START * 60;
-                          const top = (startMin / 60) * HOUR_HEIGHT;
-                          const height = Math.max(22, ((endMin - startMin) / 60) * HOUR_HEIGHT - 2);
-                          const widthPct = 100 / cols;
-                          return (
-                            <button
-                              key={ev.id}
-                              data-event
-                              className="absolute flex cursor-pointer flex-col justify-between overflow-hidden rounded-lg p-1.5 text-left text-xs transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1B3A]"
-                              style={{
-                                top,
-                                height,
-                                left: `calc(${col * widthPct}% + 2px)`,
-                                width: `calc(${widthPct}% - 4px)`,
-                                ...eventStyle(color, !!ev.virtual),
-                              }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openEvent(ev);
-                              }}
-                            >
-                              <div>
-                                <div className="truncate text-[11.5px] font-semibold tracking-tight">
-                                  {isGoogleEvent ? ev.title : cls?.name || ev.title}
-                                </div>
-                                <div className="mt-0.5 flex items-center gap-0.5 text-[10px] font-medium tabular-nums opacity-90">
-                                  <Clock className="print-hide h-2.5 w-2.5 shrink-0" />
-                                  <span>{ev.start_time.slice(0, 5)} - {ev.end_time.slice(0, 5)}</span>
-                                </div>
-                              </div>
-                            </button>
-                          );
-                        })}
+                      <div key={i} className={cn("mx-0.5 rounded-2xl px-1 py-2 text-center print:py-0.5", isToday ? `${INK_BG} text-white` : "bg-[#F4F5FC]")}>
+                        <div className="truncate text-[11px] font-bold opacity-70">{t.daysLong[d.getDay()]}</div>
+                        <div className={cn(DISPLAY, "text-xl font-extrabold leading-tight tabular-nums print:text-sm")}>{format(d, "dd/MM")}</div>
                       </div>
                     );
                   })}
                 </div>
-              </div>
-            </div>
-          </div>
-        </Card>
-      ) : (
-        /* MONTH VIEW */
-        <Card className="print-area gap-0 overflow-x-auto rounded-2xl border border-zinc-200 bg-white p-4 shadow-none">
-          <div className="grid min-w-[700px] grid-cols-7 gap-2 print:min-w-full">
-            {weekDays.map((d, i) => (
-              <div key={i} className="py-2 text-center text-xs font-medium text-zinc-500">
-                {t.daysLong[d.getDay()]}
-              </div>
-            ))}
-            {days.map((d, i) => {
-              const evs = eventsForDay(d);
-              const isToday = isSameDay(d, new Date());
-              return (
-                <div
-                  key={i}
-                  className={cn(
-                    "min-h-[100px] cursor-pointer rounded-xl border p-1.5 transition-colors hover:border-zinc-400",
-                    isToday ? "border-[#0B1B3A] bg-zinc-50" : "border-zinc-200 bg-white"
-                  )}
-                  onClick={(e) => {
-                    if ((e.target as HTMLElement).closest("[data-event]")) return;
-                    setEventDialog({ open: true, date: d });
-                  }}
-                >
-                  <div className={cn("mb-1 text-xs font-semibold tabular-nums", isToday ? "text-[#0B1B3A]" : "text-zinc-500")}>
-                    {format(d, "d/M")}
-                  </div>
-                  <div className="space-y-1">
-                    {evs.map((ev: any) => {
-                      const cls = classOf(ev.class_id);
-                      const isGoogleEvent = ev.source === "google";
-                      const color = colorOfEvent(ev, cls);
+
+                {/* Thân bảng giờ và các lớp học */}
+                <div ref={scrollContainerRef} className="print-scroll-container overflow-y-auto" style={{ maxHeight: SCHEDULE_MAX_HEIGHT }}>
+                  <div className="relative grid" style={{ gridTemplateColumns: "60px repeat(7, minmax(0, 1fr))" }}>
+                    <div style={{ height: totalH }}>
+                      {hours.map((h) => (
+                        <div key={h} style={{ height: HOUR_HEIGHT }} className="border-b border-[#EEF0F8] pr-2 pt-1 text-right text-xs font-semibold tabular-nums text-slate-400">
+                          {String(h).padStart(2, "0")}:00
+                        </div>
+                      ))}
+                    </div>
+                    {weekDays.map((d, di) => {
+                      const evs = eventsForDay(d);
+                      const laid = layoutColumns(evs as any);
+                      const isToday = isSameDay(d, new Date());
                       return (
                         <div
-                          key={ev.id}
-                          data-event
-                          className="truncate rounded-md px-1.5 py-1 text-[10px] font-semibold transition-opacity hover:opacity-80"
-                          style={eventStyle(color, !!ev.virtual)}
+                          key={di}
+                          className={cn("group relative cursor-pointer border-l border-[#EEF0F8]", isToday && "bg-[color:rgb(var(--d-tint))]")}
+                          style={{ height: totalH }}
                           onClick={(e) => {
-                            e.stopPropagation();
-                            openEvent(ev);
+                            if ((e.target as HTMLElement).closest("[data-event]")) return;
+                            const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+                            const y = e.clientY - rect.top;
+                            // Ô đầu tiên là HOUR_START nên phải cộng thêm để ra đúng giờ vừa bấm
+                            const hour = Math.max(HOUR_START, Math.min(HOUR_END, HOUR_START + Math.floor(y / HOUR_HEIGHT)));
+                            setEventDialog({ open: true, date: d, event: { _newHour: hour } });
                           }}
                         >
-                          {ev.start_time.slice(0, 5)} {isGoogleEvent ? ev.title : cls?.name || ev.title}
+                          {hours.map((h) => (
+                            <div key={h} className="border-b border-[#EEF0F8]" style={{ height: HOUR_HEIGHT }} />
+                          ))}
+                          {laid.map(({ ev, col, cols }: any) => {
+                            const cls = classOf(ev.class_id);
+                            const isGoogleEvent = ev.source === "google";
+                            const color = colorOfEvent(ev, cls);
+                            const startMin = toMinutes(ev.start_time) - HOUR_START * 60;
+                            const endMin = toMinutes(ev.end_time) - HOUR_START * 60;
+                            const top = (startMin / 60) * HOUR_HEIGHT;
+                            const height = Math.max(22, ((endMin - startMin) / 60) * HOUR_HEIGHT - 2);
+                            const widthPct = 100 / cols;
+                            return (
+                              <button
+                                key={ev.id}
+                                data-event
+                                className={cn("absolute flex cursor-pointer flex-col overflow-hidden rounded-xl px-2 py-1 text-left text-xs transition hover:brightness-95", RING)}
+                                style={{
+                                  top,
+                                  height,
+                                  left: `calc(${col * widthPct}% + 2px)`,
+                                  width: `calc(${widthPct}% - 4px)`,
+                                  ...eventStyle(color, !!ev.virtual),
+                                }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openEvent(ev);
+                                }}
+                              >
+                                <div className="truncate text-[11.5px] font-extrabold tracking-tight">
+                                  {isGoogleEvent ? ev.title : cls?.name || ev.title}
+                                </div>
+                                <div className="mt-0.5 flex items-center gap-1 text-[10px] font-semibold tabular-nums opacity-90">
+                                  <Clock className="print-hide h-2.5 w-2.5 shrink-0" />
+                                  <span>{ev.start_time.slice(0, 5)} - {ev.end_time.slice(0, 5)}</span>
+                                </div>
+                              </button>
+                            );
+                          })}
                         </div>
                       );
                     })}
                   </div>
                 </div>
-              );
-            })}
+              </div>
+            </div>
           </div>
-        </Card>
-      )}
+        ) : (
+          <div className="print-area overflow-x-auto">
+            <div className="grid min-w-[700px] grid-cols-7 gap-1.5 print:min-w-full">
+              {weekDays.map((d, i) => (
+                <div key={i} className="py-1 text-center text-xs font-bold text-slate-400">
+                  {t.daysLong[d.getDay()]}
+                </div>
+              ))}
+              {days.map((d, i) => {
+                const evs = eventsForDay(d);
+                const isToday = isSameDay(d, new Date());
+                const outside = d.getMonth() !== anchor.getMonth();
+                return (
+                  <div
+                    key={i}
+                    className={cn(
+                      "min-h-[104px] min-w-0 cursor-pointer rounded-2xl p-1.5 transition-colors hover:bg-[color:rgb(var(--d-tint))] print:min-h-[80px]",
+                      outside ? "bg-[#F4F5FC]/50" : "bg-[#F4F5FC]",
+                      isToday && "ring-2 ring-inset ring-[color:rgb(var(--d-ink))]"
+                    )}
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest("[data-event]")) return;
+                      setEventDialog({ open: true, date: d });
+                    }}
+                  >
+                    <div className={cn(DISPLAY, "mb-1 px-1 text-sm font-extrabold tabular-nums", isToday ? "text-[color:rgb(var(--d-ink))]" : outside ? "text-slate-400" : "text-slate-700")}>
+                      {format(d, "d/M")}
+                    </div>
+                    <div className="space-y-1">
+                      {evs.map((ev: any) => {
+                        const cls = classOf(ev.class_id);
+                        const isGoogleEvent = ev.source === "google";
+                        const color = colorOfEvent(ev, cls);
+                        return (
+                          <div
+                            key={ev.id}
+                            data-event
+                            className="truncate rounded-lg px-1.5 py-1 text-[10px] font-bold transition hover:brightness-95"
+                            style={eventStyle(color, !!ev.virtual)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEvent(ev);
+                            }}
+                          >
+                            {ev.start_time.slice(0, 5)} {isGoogleEvent ? ev.title : cls?.name || ev.title}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* DIALOGS */}
       <EventDialog open={eventDialog.open} onOpenChange={(o: boolean) => setEventDialog({ open: o })} date={eventDialog.date} defaultHour={(eventDialog as any).event?._newHour} classes={classes.data || []} />
       <AttendanceDialog open={attDialog.open} onOpenChange={(o: boolean) => setAttDialog({ open: o })} event={attDialog.event} students={students.data || []} enrollments={enrollments.data || []} classes={classes.data || []} onDelete={requestDelete} />
 
       <AlertDialog open={confirmDel.open} onOpenChange={(o) => setConfirmDel({ open: o, ev: o ? confirmDel.ev : undefined })}>
-        <AlertDialogContent className={cn(DLG, "sm:max-w-sm")}>
+        <AlertDialogContent className={cn("gap-0 overflow-hidden rounded-[28px] border-0 bg-white p-0 shadow-2xl sm:max-w-sm sm:rounded-[28px]", FONT)}>
           <AlertDialogHeader className="space-y-2 px-6 py-5 text-left">
-            <AlertDialogTitle className="text-lg font-semibold text-zinc-900">{(t as any).confirmDeleteTitle || t.confirmDelete}</AlertDialogTitle>
-            <AlertDialogDescription className="text-sm text-zinc-500">{(t as any).confirmDeleteDesc || "Hành động này không thể hoàn tác."}</AlertDialogDescription>
+            <AlertDialogTitle className="text-lg font-extrabold text-slate-900">{(t as any).confirmDeleteTitle || t.confirmDelete}</AlertDialogTitle>
+            <AlertDialogDescription className="text-sm text-slate-500">{(t as any).confirmDeleteDesc || "Hành động này không thể hoàn tác."}</AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter className="gap-2 border-t border-zinc-100 bg-zinc-50 px-6 py-4">
-            <AlertDialogCancel className="mt-0 h-10 rounded-xl border-zinc-200 px-4 text-sm font-medium shadow-none">{t.cancel}</AlertDialogCancel>
+          <AlertDialogFooter className="gap-2 bg-[#F4F5FC] px-6 py-4">
+            <AlertDialogCancel className="mt-0 h-11 rounded-xl border-0 bg-white px-5 text-sm font-bold shadow-none">{t.cancel}</AlertDialogCancel>
             <AlertDialogAction
-              className="h-10 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white shadow-none hover:bg-rose-700"
+              className="h-11 rounded-xl bg-rose-600 px-5 text-sm font-bold text-white shadow-none hover:bg-rose-700"
               onClick={async () => {
                 const ev = confirmDel.ev;
                 setConfirmDel({ open: false });
