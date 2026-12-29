@@ -721,11 +721,11 @@ export default function StudentBill() {
     : (displayBill?.attendances?.length || 0);
   const billNum = `${safeStudentName}_${sessionsCount}BUOI`;
 
-  // Nội dung chuyển khoản trong mã QR dùng đúng mã hiển thị trên hoá đơn (billNum),
-  // không dùng displayBill.cycle_label vì nhãn đó chỉ là nhãn nội bộ (vd. "TEN_BuoiLe").
-  const qrContent = billNum;
+  // Không gửi addInfo trong mã QR, để app ngân hàng tự điền nội dung chuyển khoản mặc định
   const qrUrl = displayBill && profile?.bank_code && profile?.bank_account_number
-    ? vietQRUrl(profile?.bank_code, profile?.bank_account_number, profile?.bank_account_name, billTotal, qrContent)
+    ? vietQRUrl(profile?.bank_code, profile?.bank_account_number, profile?.bank_account_name, billTotal, "")
+        .replace(/([?&])addInfo=[^&]*(&|$)/, "$1")
+        .replace(/[?&]$/, "")
     : null;
 
   const billAttendances: any[] = displayBill?.attendances || [];
@@ -1993,7 +1993,7 @@ export default function StudentBill() {
                                 {(t as any)?.scanToPayShort || "Thanh toán qua chuyển khoản"}
                               </div>
                               <p className="mt-1 text-sm leading-relaxed text-slate-500">
-                                {(t as any)?.scanQrInstr || "Mở ứng dụng ngân hàng, quét mã QR và giữ nguyên nội dung chuyển khoản."}
+                                Mở ứng dụng ngân hàng và quét mã QR để chuyển khoản.
                               </p>
                               <dl className="mt-3">
                                 {profile?.bank_code && <BankRow label="Ngân hàng">{profile.bank_code}</BankRow>}
@@ -2005,14 +2005,6 @@ export default function StudentBill() {
                                 )}
                                 <BankRow label="Số tiền">
                                   <span className="tabular-nums">{formatVND(billTotal)}</span>
-                                </BankRow>
-                                <BankRow label="Nội dung">
-                                  <span
-                                    className="inline-block rounded-md px-2 py-0.5 font-mono text-base font-bold"
-                                    style={{ background: "#FFB54733", color: theme.dark }}
-                                  >
-                                    {billNum}
-                                  </span>
                                 </BankRow>
                               </dl>
                             </div>
