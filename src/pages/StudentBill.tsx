@@ -17,6 +17,7 @@ import { useEnrollments, useClasses } from "@/hooks/useData";
 import { toBlob } from "html-to-image";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { resolveStudentColor } from "@/lib/studentColor";
+import BillSheet from "@/components/BillSheet";
 import { LOG, logVal, hasTest, weekdayLabel, dayMonth, timeRange, sessionSort } from "@/lib/Learninglog";
 import {
   EMPTY_TEST,
@@ -301,8 +302,8 @@ type BillSheetProps = {
 };
 
 // Tờ hóa đơn: số tiền ở trên cùng, buổi chưa ghi nhật ký thì xếp 2 cột cho gọn
-function BillSheet(p: BillSheetProps) {
-  const { theme } = p;
+function OldBillSheet(p: BillSheetProps) {
+    const { theme } = p;
   const rows = p.attendances.map((a, i) => {
     const ev = a.schedule_events;
     const ov = p.rowOv[a.id] || {};
