@@ -13,7 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatVND, fmtDate, vietQRUrl } from "@/lib/format";
 import { toast } from "sonner";
-import { useEnrollments, useClasses } from "@/hooks/useData";
+import { useEnrollments, useClasses, useClassSchedules } from "@/hooks/useData";
 import { toBlob } from "html-to-image";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { resolveStudentColor } from "@/lib/studentColor";
@@ -58,9 +58,8 @@ const TRANSPARENT_PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAE
 // Muốn tắt hẳn thì đặt thành chuỗi rỗng: const QR_IMAGE_PROXY = "";
 const QR_IMAGE_PROXY = "https://wsrv.nl/?url=";
 
-// Bề rộng (px) của ảnh hóa đơn khi lưu. Tăng nếu muốn ảnh rộng hơn, giảm nếu muốn ảnh hẹp lại.
-// (Cỡ chữ trong ảnh chỉnh riêng ở BILL_SCALE_IMAGE bên dưới.)
-const BILL_IMAGE_WIDTH = 1200;
+// Bề rộng (px) của ảnh hóa đơn khi lưu: bằng đúng tờ hoá đơn đang xem (CARD_WIDTH trong BillSheet)
+const BILL_IMAGE_WIDTH = 820;
 // Giới hạn số điểm ảnh của ảnh khi lưu (Safari / iOS chỉ dựng được tối đa khoảng 16,7 triệu điểm)
 const MAX_IMAGE_PIXELS = 14000000;
 
@@ -468,6 +467,7 @@ export default function StudentBill() {
   const billRef = useRef<HTMLDivElement | null>(null);
   const enrollments = useEnrollments();
   const classesQ = useClasses();
+  const schedulesQ = useClassSchedules();
 
   const { data: student } = useQuery({
     queryKey: ["student", id],
@@ -531,6 +531,22 @@ export default function StudentBill() {
     const cids = (enrollments.data || []).filter((e: any) => e.student_id === student.id).map((e: any) => e.class_id);
     return (classesQ.data || []).filter((c: any) => cids.includes(c.id));
   }, [enrollments.data, classesQ.data, student]);
+
+  // Lịch học cố định trên hoá đơn: lấy từ lịch của các lớp học sinh đã đăng kí
+  const classSchedule = useMemo(
+    () =>
+      myClasses.map((c: any) => ({
+        name: String(c.name || ""),
+        slots: (schedulesQ.data || [])
+          .filter((s: any) => s.class_id === c.id)
+          .map((s: any) => ({
+            day: Number(s.day_of_week),
+            start: String(s.start_time || "").slice(0, 5),
+            end: String(s.end_time || "").slice(0, 5),
+          })),
+      })),
+    [myClasses, schedulesQ.data]
+  );
 
   useEffect(() => {
     if (myClasses[0] && !addForm.class_id) setAddForm((f) => ({ ...f, class_id: myClasses[0].id }));
@@ -1067,7 +1083,21 @@ export default function StudentBill() {
     await fn();
   };
 
-  const handlePrint = () => withViewMode(() => window.print());
+  // In: thu tờ hoá đơn cho vừa một trang A4. Dài quá (phải thu dưới 75%) thì giữ cỡ dễ đọc và để sang trang.
+  const handlePrint = () =>
+    withViewMode(() => {
+      const node = billRef.current;
+      if (node) {
+        // vùng in của A4 lề 8mm, tính bằng px
+        const page = orientation === "portrait" ? { w: 733, h: 1062 } : { w: 1062, h: 733 };
+        const width = 820;
+        const height = (width * node.offsetHeight) / (node.offsetWidth || width);
+        const byWidth = Math.min(1, (page.w * 0.98) / width);
+        const onePage = Math.min(byWidth, (page.h * 0.98) / (height || 1));
+        node.style.setProperty("--print-zoom", String(onePage >= 0.75 ? onePage : byWidth));
+      }
+      window.print();
+    });
 
   const saveAsImage = () =>
     withViewMode(async () => {
@@ -2046,6 +2076,8 @@ export default function StudentBill() {
                   footnote={footnote}
                   qrUrl={qrUrl}
                   profile={profile}
+                  classSchedule={classSchedule}
+                  dayNames={t.days}
                 />
               )}
 

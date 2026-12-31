@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { useLayoutEffect, useRef, useState, type Ref } from "react";
 import { formatVND } from "@/lib/format";
 import { LOG, logVal, weekdayLabel, dayMonth, timeRange } from "@/lib/Learninglog";
 import { parseTests } from "@/lib/Learningtests";
@@ -11,6 +11,9 @@ const LIGHT_RAIL: boolean = true;
 // ===========================================================
 
 type Theme = { banner: string; head: string; dark: string; soft: string; line: string };
+
+// Một lớp học sinh đã đăng kí và các ca học hằng tuần của lớp đó
+type ClassSchedule = { name: string; slots: { day: number; start: string; end: string }[] };
 
 type BillSheetProps = {
   billRef: Ref<HTMLDivElement>;
@@ -31,33 +34,9 @@ type BillSheetProps = {
   footnote: string;
   qrUrl: string | null;
   profile: any;
+  classSchedule: ClassSchedule[];
+  dayNames: readonly string[]; // t.days, cùng cách đánh số với day_of_week ở trang Lớp học
 };
-
-// [số thứ theo Date.getDay(), nhãn], tuần bắt đầu từ thứ Hai
-const WEEK: [number, string][] = [
-  [1, "Thứ 2"], [2, "Thứ 3"], [3, "Thứ 4"], [4, "Thứ 5"], [5, "Thứ 6"], [6, "Thứ 7"], [0, "CN"],
-];
-
-// Lịch cố định suy ra từ các buổi trên hoá đơn: khung (thứ + giờ) lặp lại từ 2 lần trở lên,
-// chưa có khung nào lặp lại thì lấy tất cả. Bỏ qua buổi thêm tay (00:00 đến 01:00).
-function weeklySlots(attendances: any[]) {
-  const map = new Map<string, { day: number; start: string; end: string; n: number }>();
-  for (const a of attendances) {
-    const ev = a.schedule_events;
-    const start = String(ev?.start_time || "").slice(0, 5);
-    const end = String(ev?.end_time || "").slice(0, 5);
-    if (!ev?.event_date || !start || (start === "00:00" && end === "01:00")) continue;
-    const [y, m, d] = String(ev.event_date).slice(0, 10).split("-").map(Number);
-    const day = new Date(y, m - 1, d).getDay();
-    const key = `${day}_${start}_${end}`;
-    const slot = map.get(key) ?? { day, start, end, n: 0 };
-    slot.n += 1;
-    map.set(key, slot);
-  }
-  const all = Array.from(map.values()).sort((a, b) => a.start.localeCompare(b.start));
-  const repeated = all.filter((s) => s.n >= 2);
-  return repeated.length ? repeated : all;
-}
 
 // Cỡ chữ và bề rộng ghi thẳng bằng px để ảnh in ra giống hệt lúc xem:
 // các quy tắc phóng chữ khi xuất ảnh (.text-*, --bs) không còn tác động được.
@@ -65,8 +44,33 @@ const CARD_WIDTH = 820;
 // 0.75 là cỡ đang thấy trên màn hình; muốn chữ to hơn (cả xem lẫn in) thì tăng số này
 const TEXT_SCALE = 0.75;
 const font = (px: number, lineHeight = 1.45) => ({ fontSize: px * TEXT_SCALE, lineHeight });
-// !important để thắng cả code hoặc CSS ép hoá đơn rộng ra lúc lưu ảnh
-const LOCK_WIDTH = `.printable-bill-card.printable-bill-card.printable-bill-card{width:${CARD_WIDTH}px!important;min-width:${CARD_WIDTH}px!important;max-width:${CARD_WIDTH}px!important}`;
+// - Khoá bề rộng: xem, lưu ảnh và in đều cùng một khổ (!important để thắng CSS in của trang hoá đơn)
+// - Khi in: bỏ thu nhỏ của khung xem; --print-zoom do nút In tính để vừa trang giấy
+const CARD = ".printable-bill-card.printable-bill-card.printable-bill-card";
+const CARD_CSS = `
+${CARD}{width:${CARD_WIDTH}px!important;min-width:${CARD_WIDTH}px!important;max-width:${CARD_WIDTH}px!important}
+@media print{.bill-fit{zoom:1!important;margin:0!important}${CARD}{zoom:var(--print-zoom,1);right:0!important;margin:0 auto!important}}
+@media print and (max-width:${CARD_WIDTH - 1}px){${CARD}{zoom:var(--print-zoom,0.88)}}
+`;
+
+// Khung xem hẹp hơn tờ hoá đơn thì thu nhỏ cả tờ cho vừa (không ảnh hưởng ảnh lưu và bản in)
+function useFitZoom() {
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [zoom, setZoom] = useState(1);
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const fit = () => {
+      const next = Math.floor(Math.min(1, frame.clientWidth / CARD_WIDTH) * 1000) / 1000;
+      if (next > 0) setZoom(next);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, []);
+  return { frameRef, zoom };
+}
 
 // Dựng cả bộ màu từ một mã màu
 function withColor(theme: Theme, hex: string): Theme {
@@ -76,17 +80,24 @@ function withColor(theme: Theme, hex: string): Theme {
   return { banner: hex, head: hex, dark: hex, soft: alpha(0.07), line: alpha(0.18) };
 }
 
-// Gom các khung cố định cùng giờ, ví dụ "Thứ 3, Thứ 6" học "18:00 - 19:30"
-function scheduleLines(attendances: any[]) {
-  const byTime = new Map<string, number[]>();
-  for (const s of weeklySlots(attendances)) {
-    const time = [s.start, s.end].filter(Boolean).join(" - ");
-    byTime.set(time, [...(byTime.get(time) ?? []), s.day]);
-  }
-  return Array.from(byTime, ([time, days]) => {
-    const mine = WEEK.filter(([d]) => days.includes(d));
-    return { time, days: mine.map(([, label]) => label).join(", "), order: WEEK.indexOf(mine[0]) };
-  }).sort((a, b) => a.order - b.order);
+// Lịch của từng lớp: gom các ca cùng giờ, ví dụ "T3, T6" học "18:00 - 19:30". Lớp chưa xếp ca thì bỏ qua.
+function scheduleGroups(classes: ClassSchedule[], dayNames: readonly string[]) {
+  // Sắp từ thứ Hai, dù mảng tên thứ bắt đầu bằng Chủ nhật hay thứ Hai
+  const sundayFirst = /^(cn|chủ|sun)/i.test(String(dayNames[0] ?? "").normalize("NFC"));
+  const order = (day: number) => (sundayFirst ? (day + 6) % 7 : day);
+  return classes
+    .map((c) => {
+      const byTime = new Map<string, number[]>();
+      const slots = [...c.slots].sort((a, b) => order(a.day) - order(b.day) || a.start.localeCompare(b.start));
+      for (const s of slots) {
+        const time = [s.start, s.end].filter(Boolean).join(" - ");
+        const days = byTime.get(time) ?? [];
+        if (!days.includes(s.day)) byTime.set(time, [...days, s.day]);
+      }
+      const lines = Array.from(byTime, ([time, days]) => ({ time, days: days.map((d) => dayNames[d]).join(", ") }));
+      return { name: c.name, lines };
+    })
+    .filter((c) => c.lines.length > 0);
 }
 
 // Ngày để tô trên lịch, ưu tiên ngày đã sửa tay (dạng dd/mm) trên hoá đơn
@@ -251,7 +262,8 @@ export default function BillSheet(p: BillSheetProps) {
   const showQr = !p.paid && !!p.qrUrl;
   const rows = buildRows(p);
   const months = studyMonths(rows);
-  const schedule = scheduleLines(p.attendances);
+  const schedule = scheduleGroups(p.classSchedule, p.dayNames);
+  const { frameRef, zoom } = useFitZoom();
   const line = { borderColor: theme.line };
   const total = formatVND(p.total);
 
@@ -262,13 +274,14 @@ export default function BillSheet(p: BillSheetProps) {
   ].filter(([, v]) => v);
 
   return (
-    <div className="bill-scroll overflow-x-auto pb-4">
+    <div ref={frameRef} className="bill-scroll overflow-x-auto pb-4">
+      <div className="bill-fit mx-auto" style={{ width: CARD_WIDTH, zoom }}>
       <div
         ref={p.billRef}
         className="printable-bill-card flex overflow-hidden rounded-3xl border bg-white text-slate-900"
         style={{ ...line, ...font(16, 1.5), WebkitPrintColorAdjust: "exact", printColorAdjust: "exact" }}
       >
-        <style>{LOCK_WIDTH}</style>
+        <style>{CARD_CSS}</style>
         {/* Cột trái: mọi thứ về tiền */}
         <aside className="bill-slip flex w-[288px] shrink-0 flex-col p-6" style={rail}>
           <div className="break-words font-bold" style={font(18, 1.375)}>{p.teacherName}</div>
@@ -304,7 +317,7 @@ export default function BillSheet(p: BillSheetProps) {
           {showQr && (
             <div className="break-inside-avoid">
               <div className="mt-6 rounded-2xl border bg-white p-2" style={line}>
-                <img src={p.qrUrl!} alt="VietQR" className="bill-qr h-56 w-full object-contain" />
+                <img src={p.qrUrl!} alt="VietQR" className="mx-auto h-48 w-48 object-contain" />
               </div>
               <div className="mt-2 text-center opacity-75" style={font(14)}>Quét mã để chuyển khoản</div>
               <dl className="mt-5">
@@ -346,15 +359,20 @@ export default function BillSheet(p: BillSheetProps) {
               ))}
             </div>
             {schedule.length > 0 && (
-              <dl className="min-w-0 flex-1 border-l pl-5" style={line}>
-                <dt className="mb-1 text-slate-500" style={font(14)}>Lịch cố định hằng tuần</dt>
-                {schedule.map((s) => (
-                  <dd key={s.time} className="mb-3 font-bold" style={font(16, 1.375)}>
-                    {s.days}
-                    <div className="font-normal tabular-nums text-slate-600" style={font(14)}>{s.time}</div>
-                  </dd>
+              <div className="min-w-0 flex-1 border-l pl-5" style={line}>
+                <div className="mb-2 text-slate-500" style={font(14)}>Lịch cố định hằng tuần</div>
+                {schedule.map((c, i) => (
+                  <div key={i} className="mb-3 break-inside-avoid">
+                    <div className="break-words font-bold" style={{ ...font(14, 1.375), color: theme.dark }}>{c.name}</div>
+                    {c.lines.map((l) => (
+                      <div key={l.time} className="mt-0.5">
+                        <div className="font-bold" style={font(16, 1.375)}>{l.days}</div>
+                        <div className="tabular-nums text-slate-600" style={font(14)}>{l.time}</div>
+                      </div>
+                    ))}
+                  </div>
                 ))}
-              </dl>
+              </div>
             )}
           </div>
 
@@ -364,6 +382,7 @@ export default function BillSheet(p: BillSheetProps) {
             </div>
           )}
         </div>
+      </div>
       </div>
     </div>
   );
